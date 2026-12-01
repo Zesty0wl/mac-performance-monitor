@@ -84,6 +84,45 @@ need that memory or free it later. Insights and process badges no longer show
 a percentage chance of a leak. They show the growth and time span. Fit scores
 stay internal. A memory budget you set for a process remains a separate rule.
 
+## Runaway Memory
+
+The hour-long rule above cannot confirm a slow leak on a large Mac. In
+November 2026 fseventsd on macOS 27.3 beta 1 grew by 0.1 to 2 GB an hour for
+days, to 72 GB in one uptime and 36 GB in the next. That is under 3% of a
+128 GB Mac's memory in any one hour, so it stayed an observation. Two rules,
+under the same **Process memory growth** switch, cover this
+(`RunawayMemory`):
+
+- **A part of macOS far above its normal size.** A short list of daemons
+  that normally stay small, each with a ceiling. fseventsd's is 2 GB; it
+  normally holds 5 to 30 MB. The daemon must run from the system volume.
+  One reading is enough. The alert is critical from ten times the ceiling or
+  a tenth of the Mac's memory, whichever is larger, and clears below 80% of
+  the ceiling. The list stays short on purpose: WindowServer, Virtualization
+  VMs, XProtect scans and Rosetta's oahd-helper all pass 2 GB legitimately on
+  a busy Mac. When the footprint cannot be read, the resident size is used.
+- **A long-lived process growing for hours.** Judged on the recorded hourly
+  footprint averages of live processes at least six hours old, at most once
+  a quarter hour, from the database. Over the last 24 hours the process must
+  have grown at least 1 GB from its first two hours to its last two, rising
+  in at least 70% of the hours. No single hour may carry more than half the
+  growth, so a working set that stepped up once does not count. A linear
+  fit needs an R² of at least 0.8, and the last four hours must still climb
+  at a quarter of the overall rate. It is critical once the process holds a
+  quarter of the Mac's memory. It needs full history; with history off only
+  the ceiling rule runs.
+
+Both notify again only after a further 5 GB or 5% of memory. A process over
+its ceiling reports only the ceiling, so its incident keeps one signal.
+
+Replayed hour by hour over ten days of this app's hourly history on a busy
+development Mac (7,541 processes with six or more hours recorded), the growth
+rule flagged fseventsd and nothing else, at the first hour the data allowed
+(28 to 33 GB in six hours). Halving the 1 GB floor added seven processes, all
+apps growing 0.5 to 0.7 GB over a working day: Claude Code sessions, Chrome,
+Electron renderers and a dev server. A four-hour span added a JVM that grew
+3 GB in five hours and then levelled off.
+
 ## Busy For Hours
 
 A program that keeps the processor busy for hours is rarely normal, yet the
@@ -136,6 +175,35 @@ what is using the space.
 
 The rule is on by default. Settings saved by an earlier version turn it on
 too, unless every default alert had been switched off.
+
+## Lost Coverage
+
+Every process rule above needs the processes it judges. System and other-user
+processes are read only through the privileged helper, and when it stops
+reading, the history keeps filling with the user's own processes as if
+nothing had changed. On 2026-11-24 at 16:17 a build signed by another team
+replaced the installed app, launchd refused to start the helper the old build
+had registered, and fseventsd's leak went unseen for a week.
+
+So when full coverage is on and a process scan reads nothing through the
+helper while some processes stay unreadable, the app counts a coverage gap
+(`HelperCoverageWatch`). After ten minutes, time for its own recovery to run,
+it raises **System processes are not being recorded**. The notice says
+whether macOS is waiting for approval in Login Items or the helper is not
+answering. Clicking it opens Settings, where **Repair full coverage** under
+Advanced registers the helper again; the same link appears in the process
+header. The alert clears a minute after the helper reads again. It is not
+raised when full coverage is off, and it has no switch of its own: it runs
+whenever any alert does.
+
+The app also registers the helper again by itself in two cases. When the
+running build's signing team differs from the team that registered it,
+because launchd keeps the launch constraint from the registration. And after
+two recoveries (stop the helper, reconnect) fail, once per build and team,
+for a registration made before the team was recorded. Only signed builds do
+this; an ad-hoc development build leaves the installed app's registration
+alone unless you choose Repair. It never loops: past that, the alert asks
+the user.
 
 ## Incidents And Notices
 

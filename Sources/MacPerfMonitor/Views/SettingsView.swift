@@ -593,6 +593,9 @@ private struct AdvancedSettingsView: View {
                 if helper.coverage == .requiresApproval {
                     Button("Open System Settings\u{2026}") { helper.openApprovalSettings() }
                 }
+                if helper.isNotResponding {
+                    Button("Repair full coverage\u{2026}") { helper.repair() }
+                }
                 if let error = helper.lastError {
                     caption("Last error: \(error)")
                 }
@@ -738,6 +741,9 @@ private struct AdvancedSettingsView: View {
             return "Off. \(AppInfo.displayName) shows only the processes it can read at user level."
         case .requiresApproval:
             return "Waiting for your approval in System Settings \u{203A} Login Items."
+        case .enabled where helper.isNotResponding:
+            return
+                "On, but the helper is not answering, so system processes are not being recorded. Repairing registers it again; macOS may ask you to approve it."
         case .enabled:
             return "On. \(AppInfo.displayName) can read every process, including system processes."
         }

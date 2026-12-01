@@ -1004,6 +1004,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             appState.alertInvestigation = nil
             appState.navigationTarget = nil
             appState.requestedMainTab = .diskUsage
+        } else if let investigation = AlertUserInfo.investigation(from: userInfo),
+            investigation.opensSettings
+        {
+            // Lost coverage is repaired under Settings > Advanced.
+            NotificationCenter.default.post(name: .macperfmonitorShowSettings, object: nil)
+            completionHandler()
+            return
         } else if let investigation = AlertUserInfo.investigation(from: userInfo) {
             appState.alertInvestigation = investigation
             appState.requestedMainTab = .analytics

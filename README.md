@@ -101,7 +101,11 @@ first waiting for usage to fall below an old fixed limit.
 Process-growth checks reject stale readings and growth that has settled.
 Modest findings stay as quiet observations, not a diagnosis of a memory leak.
 A separate fast-growth check can catch runaway use without waiting 20 minutes,
-and a program that keeps about a core busy for an hour is flagged too. A low
+and a program that keeps about a core busy for an hour is flagged too. Slow
+leaks are caught over hours instead: a process that keeps growing steadily
+for six hours or more, and fseventsd above 2 GB, which it never reaches when
+healthy. If full coverage is on but its helper stops reading system
+processes, an alert says so and Settings offers a repair. A low
 disk space alert warns when the startup disk drops below 10% free (you choose
 the level), and the menu bar can show the space left.
 

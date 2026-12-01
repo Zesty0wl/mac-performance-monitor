@@ -106,7 +106,9 @@ final class DataExplorerModel: ObservableObject {
         enabled = ExplorerMetrics.defaultIDs.union(["memory", "swap"])
         if request.kinds.contains(.swap) {
             selectedLaneID = "swap"
-        } else if request.kinds.contains(.leak) || request.kinds.contains(.processCeiling) {
+        } else if request.kinds.contains(.leak) || request.kinds.contains(.processCeiling)
+            || request.kinds.contains(.runawayMemory)
+        {
             selectedLaneID = "process.footprint"
         } else if request.kinds.contains(.thermalThrottle) {
             selectedLaneID = "thermalState"

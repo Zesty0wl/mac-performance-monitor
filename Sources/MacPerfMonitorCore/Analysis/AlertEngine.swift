@@ -166,6 +166,12 @@ public struct Alert: Sendable, Equatable, Identifiable, Codable {
         case thermalThrottle
         case sustainedProcessCPU
         case lowDiskSpace
+        /// A part of macOS far above its normal size, or a long-lived process
+        /// growing steadily for hours (`RunawayMemory`).
+        case runawayMemory
+        /// Full coverage is on but the privileged helper reads nothing, so
+        /// system processes are missing from history and alerts.
+        case coverageLost
     }
 
     public var kind: Kind
@@ -209,6 +215,9 @@ public struct Alert: Sendable, Equatable, Identifiable, Codable {
         case .sustainedProcessCPU:
             return "cpu.process.\(executablePath ?? processName ?? "unknown")"
         case .lowDiskSpace: return "disk.low"
+        // By run: a daemon restarted after a leak starts small again.
+        case .runawayMemory: return "runaway.\(identityKey)"
+        case .coverageLost: return "coverage.lost"
         }
     }
 
@@ -239,6 +248,14 @@ public final class AlertEngine {
     private var timers: [Alert.Kind: TimedState] = [:]
     private var pressureLatched = false
     private var lastEvaluation: Date?
+    /// Steady multi-hour growth found in the recorded hourly history, by
+    /// process, and when that scan ran (`setLongGrowth`).
+    private var longGrowth: [ProcessIdentity: RunawayMemory.Growth] = [:]
+    private var longGrowthAt: Date?
+
+    /// Findings older than this are dropped: the scan behind them runs every
+    /// quarter hour while history is recorded, and stops when it is not.
+    static let longGrowthMaximumAge: TimeInterval = 2 * 3600
 
     public var activeKinds: Set<Alert.Kind> { Set(activeAlerts.map(\.kind)) }
     public var activeAlerts: [Alert] { tracker.active }
@@ -266,7 +283,8 @@ public final class AlertEngine {
         gpu: GPUSample? = nil,
         now: Date? = nil,
         expectedInterval: TimeInterval = 2,
-        processSnapshotAvailable: Bool = true
+        processSnapshotAvailable: Bool = true,
+        coverage: CoverageGap? = nil
     ) -> [Alert] {
         let now = now ?? system.timestamp
         guard now.timeIntervalSince1970.isFinite, lastEvaluation.map({ now >= $0 }) ?? true else {
@@ -384,14 +402,17 @@ public final class AlertEngine {
                     unknown.insert(id)
                 }
             }
+            appendRunawayMemory(
+                processes: processes, totalRAM: system.totalRAM, now: now,
+                maximumGap: max(120, maximumGap), conditions: &conditions, unknown: &unknown)
         } else if !config.leakEnabled {
             growth.reset()
         }
         if !processSnapshotAvailable {
             for incident in tracker.snapshot.incidents.values {
-                if (incident.condition.alert.kind == .leak && config.leakEnabled)
-                    || (incident.condition.alert.kind == .processCeiling
-                        && config.processCeilingEnabled)
+                let kind = incident.condition.alert.kind
+                if ((kind == .leak || kind == .runawayMemory) && config.leakEnabled)
+                    || (kind == .processCeiling && config.processCeilingEnabled)
                 {
                     unknown.insert(incident.id)
                 }
@@ -449,13 +470,102 @@ public final class AlertEngine {
         } else {
             timers.removeValue(forKey: .thermalThrottle)
         }
+        if let coverage, now.timeIntervalSince(coverage.since) >= CoverageGap.alertAfter {
+            conditions.append(Self.coverageCondition(coverage, now: now))
+        }
         if config.observeGrowthOnly {
+            let growthKinds: Set<Alert.Kind> = [.swap, .leak, .runawayMemory]
             for index in conditions.indices
-            where conditions[index].alert.kind == .swap || conditions[index].alert.kind == .leak {
+            where growthKinds.contains(conditions[index].alert.kind) {
                 conditions[index].alert.severity = .watching
             }
         }
         return tracker.reconcile(conditions, unknownIDs: unknown, now: now)
+    }
+
+    /// Replace the long-growth findings with a fresh scan of the recorded
+    /// hourly history (`SampleStore.longGrowthBoard`). Only processes in the
+    /// evaluated snapshot are alerted on, so a finding for a process that has
+    /// exited does nothing.
+    public func setLongGrowth(_ findings: [ProcessIdentity: RunawayMemory.Growth], at date: Date) {
+        longGrowth = findings
+        longGrowthAt = date
+    }
+
+    /// Daemons above their ceiling, and long-lived processes growing for hours
+    /// (`RunawayMemory`). A process over its ceiling reports only that, so its
+    /// incident keeps one signal.
+    private func appendRunawayMemory(
+        processes: [ProcessSample], totalRAM: UInt64, now: Date, maximumGap: TimeInterval,
+        conditions: inout [AlertCondition], unknown: inout Set<String>
+    ) {
+        let growthFresh =
+            longGrowthAt.map {
+                let age = now.timeIntervalSince($0)
+                return age >= -Self.processLead && age <= Self.longGrowthMaximumAge
+            } ?? false
+        for process in processes {
+            let ceiling = RunawayMemory.ceiling(for: process)
+            let growth = growthFresh ? longGrowth[process.id] : nil
+            guard ceiling != nil || growth != nil else { continue }
+            let id = Alert(
+                kind: .runawayMemory, title: "", body: "", identity: process.id, date: now
+            ).id
+            guard
+                Self.fresh(
+                    process.timestamp, at: now, maximumGap: maximumGap, lead: Self.processLead)
+            else {
+                unknown.insert(id)
+                continue
+            }
+            if let ceiling {
+                guard let measured = RunawayMemory.measuredBytes(process) else {
+                    unknown.insert(id)
+                    continue
+                }
+                let previous = tracker.snapshot.incidents[id]
+                let open = previous.map { $0.phase != .resolved && $0.phase != .watching } ?? false
+                // Clears only well below the line, so a daemon hovering at its
+                // ceiling does not notify again and again.
+                if Double(measured) > Double(ceiling) * (open ? 0.8 : 1) {
+                    let startedAt =
+                        previous.flatMap { $0.phase == .resolved ? nil : $0.startedAt }
+                        ?? process.timestamp
+                    conditions.append(
+                        RunawayMemory.ceilingCondition(
+                            process, ceiling: ceiling, measured: measured, totalRAM: totalRAM,
+                            startedAt: startedAt))
+                    continue
+                }
+            }
+            if let growth {
+                conditions.append(
+                    RunawayMemory.growthCondition(process, growth: growth, totalRAM: totalRAM))
+            }
+        }
+    }
+
+    private static func coverageCondition(_ gap: CoverageGap, now: Date) -> AlertCondition {
+        let body: String
+        switch gap.reason {
+        case .notResponding:
+            body = t(
+                "Full coverage is on, but its helper is not answering, so system processes such as fseventsd and WindowServer are missing from the history and from alerts. Open Settings › Advanced and choose Repair full coverage."
+            )
+        case .awaitingApproval:
+            body = t(
+                "Full coverage is waiting for your approval in System Settings › General › Login Items & Extensions, so system processes are missing from the history and from alerts."
+            )
+        }
+        return AlertCondition(
+            Alert(
+                kind: .coverageLost, title: t("System processes are not being recorded"),
+                body: body, date: now, severity: .warning,
+                evidence: AlertEvidence(
+                    start: gap.since, end: now, baseline: 0,
+                    current: now.timeIntervalSince(gap.since) / 60, unit: "minutes",
+                    signal: gap.reason.rawValue)),
+            recoveryDelay: 60)
     }
 
     public func reset() {
@@ -467,6 +577,8 @@ public final class AlertEngine {
         timers.removeAll()
         pressureLatched = false
         lastEvaluation = nil
+        longGrowth.removeAll()
+        longGrowthAt = nil
     }
 
     public func restore(_ snapshot: AlertIncidentTracker.Snapshot) {

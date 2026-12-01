@@ -39,10 +39,22 @@ final class HelperManager: ObservableObject {
     @Published private(set) var coverage: HelperCoverage = .disabled
     /// Last registration error, surfaced in Settings; nil when healthy.
     @Published private(set) var lastError: String?
+    /// Set while full coverage is wanted but the helper reads no process, from
+    /// the sampler's scans. Registered and approved can still mean nothing is
+    /// read: launchd may refuse to start the helper (see
+    /// `HelperRegistrationPolicy`).
+    @Published private(set) var coverageGap: CoverageGap?
+
+    /// Whether the helper is registered and approved but reading nothing, the
+    /// state the Repair action is for.
+    var isNotResponding: Bool { coverage == .enabled && coverageGap?.reason == .notResponding }
 
     private let service = SMAppService.daemon(plistName: HelperConstants.daemonPlistName)
     private weak var model: SamplerModel?
     private var connection: HelperConnection?
+    private var coverageSubscription: AnyCancellable?
+    /// Recoveries since the helper last answered (`recoverHelper`).
+    private var failedRecoveries = 0
 
     private let decidedKey = "helper.decisionMade"
     private let intentKey = "helper.enabledIntent"
@@ -81,6 +93,29 @@ final class HelperManager: ObservableObject {
         Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
     }
 
+    private let registeredTeamKey = "helper.registeredTeam"
+    private let reregisterAttemptKey = "helper.reregisterAttempt"
+
+    /// The signing team of the build that last registered the daemon. launchd
+    /// keeps the launch constraint from that registration, so when the running
+    /// build's team differs the helper cannot start until it is registered
+    /// again (`HelperRegistrationPolicy`). Nil for a registration made before
+    /// this was recorded.
+    private var registeredTeam: String? {
+        get { UserDefaults.standard.string(forKey: registeredTeamKey) }
+        set { UserDefaults.standard.set(newValue, forKey: registeredTeamKey) }
+    }
+
+    /// The build and team of the last automatic re-registration after failed
+    /// recoveries, so it happens at most once for each.
+    private var lastReregisterAttempt: String? {
+        get { UserDefaults.standard.string(forKey: reregisterAttemptKey) }
+        set { UserDefaults.standard.set(newValue, forKey: reregisterAttemptKey) }
+    }
+
+    /// This build's signing team; nil for an ad-hoc build.
+    private static let currentTeam: String? = ownTeamIdentifier()
+
     /// Whether to surface the one-time first-launch prompt: only when the helper
     /// is available but not yet registered, and the user has not decided yet. If
     /// a registration already exists (enabled or awaiting approval), the toggle
@@ -96,7 +131,30 @@ final class HelperManager: ObservableObject {
         // be on — so a wedged/stale helper (e.g. after an update) is repaired
         // without the user toggling the feature off and on.
         model.setPrivilegedReadFailureHandler { [weak self] in self?.recoverHelper() }
+        coverageSubscription = model.$helperCoverage
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] report in self?.coverageChanged(report) }
         refresh()
+    }
+
+    /// The sampler's latest word on whether the helper reads anything.
+    private func coverageChanged(_ report: HelperCoverageReport) {
+        coverageGap = report.gap
+        guard report.helperAnswered else { return }
+        failedRecoveries = 0
+        // The helper answers this build, so the registration fits its team.
+        // Recording it lets a later change of team be noticed, including for a
+        // registration made before the team was recorded.
+        if coverage == .enabled, registeredTeam != Self.currentTeam {
+            registeredTeam = Self.currentTeam
+        }
+    }
+
+    /// Tell the sampler model what full coverage should look like now.
+    private func publishExpectation() {
+        model?.setFullCoverageExpectation(
+            wanted: wantsHelper && coverage != .unavailable,
+            awaitingApproval: coverage == .requiresApproval)
     }
 
     /// Re-read the daemon status (call on launch and when the app reactivates,
@@ -122,29 +180,38 @@ final class HelperManager: ObservableObject {
     private func refresh(status: SMAppService.Status) {
         var raw = status
         let appVersion = Self.appBuildVersion
-        let dropped = (raw == .notRegistered || raw == .notFound)
         let updated = (registeredVersion != appVersion)
-        // Self-heal, but re-register ONLY when the registration was actually
-        // dropped (.notRegistered/.notFound — almost always a reinstall replacing
-        // the bundle). We deliberately do NOT re-register on a mere version change.
+        // Self-heal, but register again ONLY when the registration was actually
+        // dropped (.notRegistered/.notFound, almost always a reinstall replacing
+        // the bundle) or was made by a build signed by another team. We
+        // deliberately do NOT re-register on a mere version change.
         //
         // Why: on macOS 26/27 every SMAppService.register() mints a NEW Background
         // Task Management *generation* without retiring the prior (still-enabled)
         // one. Because this app's daemon plist carries AssociatedBundleIdentifiers,
-        // each daemon re-registration also refreshes the parent *app* BTM record —
+        // each daemon re-registration also refreshes the parent *app* BTM record,
         // and accumulating enabled generations of this bundle is exactly what makes
         // RunningBoard demand-launch (and respawn-on-kill) duplicate copies of the
-        // app. We confirmed this on a macOS 27 box: a 59→62 update drove refresh()
-        // here to re-register, leaving multiple enabled app generations and two
-        // live menubar instances. After an in-place update the embedded daemon
-        // plist still resolves from the new bundle, so the registration needs no
-        // refresh; only a stale *running* helper does, handled below without
-        // touching the registration. We never act on .requiresApproval (the user's
-        // to grant).
-        if wantsHelper, dropped {
+        // app. We confirmed this on a macOS 27 box: a 59 to 62 update drove
+        // refresh() here to re-register, leaving multiple enabled app generations
+        // and two live menubar instances. After an in-place update the embedded
+        // daemon plist still resolves from the new bundle, so the registration
+        // needs no refresh; only a stale *running* helper does, handled below
+        // without touching the registration.
+        //
+        // A change of signing team is different: launchd keeps the helper's
+        // launch constraint (the team it was signed by) from the registration,
+        // so it refuses the new build's helper until the job is registered again.
+        // That is what left system processes unrecorded from 2026-11-24 16:17 for
+        // a week (`HelperRegistrationPolicy`). Approval stays the user's to grant.
+        switch HelperRegistrationPolicy.onRefresh(
+            wantsHelper: wantsHelper, status: Self.policyStatus(raw),
+            registeredTeam: registeredTeam, currentTeam: Self.currentTeam)
+        {
+        case .register:
             do {
                 try service.register()
-                registeredVersion = appVersion
+                recordRegistration()
                 AppLog.helper.notice(
                     "registered helper (was dropped: \(String(describing: raw), privacy: .public))")
             } catch {
@@ -152,17 +219,26 @@ final class HelperManager: ObservableObject {
                     "helper register failed: \(error.localizedDescription, privacy: .public)")
             }
             raw = service.status
-        } else if updated {
-            // Record the new build so `updated` doesn't stay true on every launch.
-            // No re-registration (see above); the staleness check below replaces a
-            // stale running helper if the update left one behind.
-            registeredVersion = appVersion
+        case .reregister:
+            reregister(
+                reason:
+                    "signing team changed from \(registeredTeam ?? "unknown") to \(Self.currentTeam ?? "none")"
+            )
+            raw = service.status
+        case .none:
+            if updated {
+                // Record the new build so `updated` doesn't stay true on every
+                // launch. No re-registration (see above); the staleness check
+                // below replaces a stale running helper if the update left one.
+                registeredVersion = appVersion
+            }
         }
         coverage = Self.map(raw)
         AppLog.helper.notice(
             "helper status: \(String(describing: raw), privacy: .public) -> \(String(describing: self.coverage), privacy: .public)"
         )
         applyReader()
+        publishExpectation()
         // After an update replaced the bundle, an OLD helper process may still be
         // running its now-stale binary. Verify (via the build handshake) and, if so,
         // drop that process so launchd demand-launches the new binary.
@@ -179,7 +255,7 @@ final class HelperManager: ObservableObject {
         lastError = nil
         do {
             try service.register()
-            registeredVersion = Self.appBuildVersion
+            recordRegistration()
             AppLog.helper.notice("registered helper daemon")
         } catch {
             // Registration can throw when the daemon is already registered;
@@ -248,6 +324,31 @@ final class HelperManager: ObservableObject {
         guard wantsHelper, coverage == .enabled else { return }
         if let last = lastRecoveryAt, Date().timeIntervalSince(last) < recoveryCooldown { return }
         lastRecoveryAt = Date()
+        // Reconnecting cannot fix a launchd job that refuses to start this
+        // build's helper (its launch constraint names another team). After
+        // recoveries keep failing, register the job again, once per build and
+        // team (`HelperRegistrationPolicy`); past that the coverage gap alert
+        // asks the user to repair it.
+        let attempt = HelperRegistrationPolicy.attemptKey(
+            build: Self.appBuildVersion, team: Self.currentTeam)
+        if HelperRegistrationPolicy.reregisterAfterFailedRecoveries(
+            failedRecoveries, currentTeam: Self.currentTeam, attemptKey: attempt,
+            lastAttemptKey: lastReregisterAttempt)
+        {
+            lastReregisterAttempt = attempt
+            connection?.invalidate()
+            connection = nil
+            reregister(
+                reason: "helper still not answering after \(failedRecoveries) recoveries")
+            failedRecoveries = 0
+            coverage = Self.map(service.status)
+            AppLog.helper.notice(
+                "helper re-registration -> \(String(describing: self.coverage), privacy: .public)")
+            applyReader()
+            publishExpectation()
+            return
+        }
+        failedRecoveries += 1
         AppLog.helper.notice(
             "recovering helper: dropping the stale/wedged root process and reconnecting")
         // Drop the old root process (best-effort) so launchd demand-launches a fresh
@@ -268,6 +369,55 @@ final class HelperManager: ObservableObject {
         AppLog.helper.notice(
             "helper recovery -> \(String(describing: self.coverage), privacy: .public)")
         applyReader()
+        publishExpectation()
+    }
+
+    /// Register the helper again from scratch: unregister, register, and open
+    /// the Login Items pane if macOS then wants approval. The same as turning
+    /// full coverage off and on, in one step, for a helper that is registered
+    /// but not reading anything. User-initiated, so it may run any number of
+    /// times.
+    func repair() {
+        hasDecided = true
+        wantsHelper = true
+        lastError = nil
+        failedRecoveries = 0
+        connection?.invalidate()
+        connection = nil
+        model?.setPrivilegedReader(nil)
+        reregister(reason: "repair requested")
+        refresh()
+        if coverage == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+        }
+    }
+
+    /// Unregister and register the daemon, so launchd's job and its launch
+    /// constraint come from this build.
+    private func reregister(reason: String) {
+        AppLog.helper.notice("re-registering helper: \(reason, privacy: .public)")
+        do {
+            try service.unregister()
+        } catch {
+            // Carry on: a registration macOS already lost cannot be removed,
+            // and registering is what matters.
+            AppLog.helper.error(
+                "helper unregister failed: \(error.localizedDescription, privacy: .public)")
+        }
+        do {
+            try service.register()
+            recordRegistration()
+        } catch {
+            AppLog.helper.error(
+                "helper register failed: \(error.localizedDescription, privacy: .public)")
+            lastError = error.localizedDescription
+        }
+    }
+
+    /// Remember which build and signing team registered the daemon.
+    private func recordRegistration() {
+        registeredVersion = Self.appBuildVersion
+        registeredTeam = Self.currentTeam
     }
 
     /// Disable elevated coverage: unregister the daemon and revert to user-level
@@ -449,6 +599,18 @@ final class HelperManager: ObservableObject {
         // thrown error in `lastError`.
         case .notFound: return .disabled
         @unknown default: return .unavailable
+        }
+    }
+
+    private static func policyStatus(
+        _ status: SMAppService.Status
+    ) -> HelperRegistrationPolicy.Status {
+        switch status {
+        case .notRegistered: return .notRegistered
+        case .enabled: return .enabled
+        case .requiresApproval: return .requiresApproval
+        case .notFound: return .notFound
+        @unknown default: return .unknown
         }
     }
 }

@@ -144,6 +144,15 @@ struct SystemHeaderView: View {
             Button("Approve in Settings\u{2026}") { helper.openApprovalSettings() }
                 .buttonStyle(.link)
                 .font(.caption2)
+        case .enabled where helper.isNotResponding:
+            // Registered and approved, yet nothing is read: launchd may be
+            // refusing to start the helper. Registering again fixes that.
+            Button("Repair full coverage\u{2026}") { helper.repair() }
+                .buttonStyle(.link)
+                .font(.caption2)
+                .help(
+                    "The privileged helper is not answering, so system processes are not being recorded."
+                )
         case .enabled, .unavailable:
             EmptyView()
         }

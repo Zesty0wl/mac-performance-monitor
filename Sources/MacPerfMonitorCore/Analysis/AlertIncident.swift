@@ -241,11 +241,12 @@ public final class AlertIncidentTracker {
 
     public static func family(_ kind: Alert.Kind) -> String {
         switch kind {
-        case .criticalPressure, .swap, .processCeiling, .leak: return "memory"
+        case .criticalPressure, .swap, .processCeiling, .leak, .runawayMemory: return "memory"
         case .highCPU, .sustainedProcessCPU: return "cpu"
         case .highGPU: return "gpu"
         case .thermalThrottle: return "thermal"
         case .lowDiskSpace: return "disk"
+        case .coverageLost: return "coverage"
         }
     }
 
