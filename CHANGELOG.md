@@ -6,6 +6,32 @@ Notable changes to Mac Performance Monitor. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- **An alert when full coverage stops recording system processes.** If full
+  coverage is on but its helper reads nothing for ten minutes, the app raises
+  "System processes are not being recorded" and says whether macOS is waiting
+  for approval in Login Items or the helper is not answering. Repair full
+  coverage, in Settings > Advanced and in the process header, registers the
+  helper again.
+- **Runaway memory alerts for slow leaks.** Under Process memory growth,
+  fseventsd above 2 GB raises an alert at once, since it normally holds 5 to
+  30 MB, and a process at least six hours old that keeps growing steadily, by
+  1 GB or more over a day, raises one from its recorded hourly history. The
+  hour-long rule could not confirm a leak that slow on a Mac with a lot of
+  memory.
+
+### Fixed
+
+- **Full coverage recovers when a build signed by another team replaces the
+  app.** launchd keeps the launch constraint of the build that registered the
+  helper, so it refused to start the new build's helper, and the app recorded
+  only the user's own processes without saying so. A signed build now
+  registers the helper again when its team differs from the one that
+  registered it, or after two failed recoveries when the registration predates
+  this version. An ad-hoc build leaves the registration alone unless you
+  choose Repair full coverage.
+
 ## [2.8.1] - 2026-11-15
 
 ### Fixed

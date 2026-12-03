@@ -16,7 +16,7 @@ struct MenuBarAlertGroup: Identifiable {
             processes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let grouped = Dictionary(grouping: alerts) { alert -> ProcessIdentity? in
             switch alert.kind {
-            case .processCeiling, .leak: return alert.identity
+            case .processCeiling, .leak, .runawayMemory: return alert.identity
             default: return nil
             }
         }

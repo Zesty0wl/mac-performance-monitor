@@ -178,6 +178,11 @@ struct CombinedMenuBarContentView: View {
                 inspectAlert: { alert in
                     guard let request = AlertInvestigation(alerts: [alert]) else { return }
                     dismiss()
+                    if request.opensSettings {
+                        NotificationCenter.default.post(
+                            name: .macperfmonitorShowSettings, object: nil)
+                        return
+                    }
                     if request.opensDisk {
                         appState.alertInvestigation = nil
                         appState.requestedMainTab = .diskUsage

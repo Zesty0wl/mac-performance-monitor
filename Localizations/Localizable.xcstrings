@@ -115600,6 +115600,366 @@
           }
         }
       }
+    },
+    "%@ is using far more memory than normal" : {
+      "comment" : "Runaway memory alert title: a macOS daemon far above its normal size. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ belegt weit mehr Speicher als üblich"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is using far more memory than normal"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ utilise bien plus de mémoire que d’habitude"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ 占用的内存远超正常水平"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ использует намного больше памяти, чем обычно"
+          }
+        }
+      }
+    },
+    "It is using %1$@ and normally stays under %2$@." : {
+      "comment" : "Runaway memory alert: current memory, then the daemon's normal ceiling. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Es belegt %1$@ und bleibt normalerweise unter %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is using %1$@ and normally stays under %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Il utilise %1$@ et reste normalement sous %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "它占用了 %1$@，通常应低于 %2$@。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Оно использует %1$@, хотя обычно не превышает %2$@."
+          }
+        }
+      }
+    },
+    "%@ keeps using more memory" : {
+      "comment" : "Runaway memory alert title: a long-lived process growing for hours. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ belegt immer mehr Speicher"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ keeps using more memory"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ utilise de plus en plus de mémoire"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ 的内存占用持续增加"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ использует всё больше памяти"
+          }
+        }
+      }
+    },
+    "Usage grew from %1$@ to %2$@ in %3$@ hours and is still rising." : {
+      "comment" : "Evidence baseline, latest value and observed hours. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Belegung stieg in %3$@ Stunden von %1$@ auf %2$@ und steigt weiter."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usage grew from %1$@ to %2$@ in %3$@ hours and is still rising."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’utilisation est passée de %1$@ à %2$@ en %3$@ heures et continue d’augmenter."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "用量在 %3$@ 小时内从 %1$@ 增长到 %2$@，且仍在上升。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Использование выросло с %1$@ до %2$@ за %3$@ ч и продолжает расти."
+          }
+        }
+      }
+    },
+    "System processes are not being recorded" : {
+      "comment" : "Coverage alert title: full coverage is on but its helper reads nothing. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Systemprozesse werden nicht aufgezeichnet"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System processes are not being recorded"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les processus système ne sont pas enregistrés"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "系统进程未被记录"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Системные процессы не записываются"
+          }
+        }
+      }
+    },
+    "Full coverage is on, but its helper is not answering, so system processes such as fseventsd and WindowServer are missing from the history and from alerts. Open Settings › Advanced and choose Repair full coverage." : {
+      "comment" : "Coverage alert body. Settings, Advanced and Repair full coverage name the app's own Settings tab and button. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die vollständige Abdeckung ist eingeschaltet, aber ihr Hilfsprogramm antwortet nicht. Daher fehlen Systemprozesse wie fseventsd und WindowServer im Verlauf und in den Warnungen. Öffne Einstellungen › Erweitert und wähle „Vollständige Abdeckung reparieren“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full coverage is on, but its helper is not answering, so system processes such as fseventsd and WindowServer are missing from the history and from alerts. Open Settings › Advanced and choose Repair full coverage."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La couverture complète est activée, mais son outil d’assistance ne répond pas : les processus système comme fseventsd et WindowServer sont absents de l’historique et des alertes. Ouvrez Réglages › Avancé et choisissez « Réparer la couverture complète »."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "完整覆盖已开启，但其辅助程序没有响应，因此 fseventsd 和 WindowServer 等系统进程未出现在历史记录和提醒中。请打开“设置 › 高级”，然后选择“修复完整覆盖”。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Полный охват включён, но его вспомогательная программа не отвечает, поэтому системные процессы, такие как fseventsd и WindowServer, отсутствуют в истории и оповещениях. Откройте «Настройки» › «Дополнительно» и выберите «Восстановить полный охват»."
+          }
+        }
+      }
+    },
+    "Full coverage is waiting for your approval in System Settings › General › Login Items & Extensions, so system processes are missing from the history and from alerts." : {
+      "comment" : "Coverage alert body while macOS holds the helper for approval. The path names the System Settings pane. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die vollständige Abdeckung wartet auf deine Genehmigung in Systemeinstellungen › Allgemein › Anmeldeobjekte & Erweiterungen. Bis dahin fehlen Systemprozesse im Verlauf und in den Warnungen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full coverage is waiting for your approval in System Settings › General › Login Items & Extensions, so system processes are missing from the history and from alerts."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La couverture complète attend votre approbation dans Réglages Système › Général › Ouverture et extensions : en attendant, les processus système sont absents de l’historique et des alertes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "完整覆盖正在等待您在“系统设置 › 通用 › 登录项与扩展”中批准，因此系统进程未出现在历史记录和提醒中。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Полный охват ожидает вашего подтверждения в меню «Системные настройки» › «Основные» › «Объекты входа и расширения», поэтому системные процессы отсутствуют в истории и оповещениях."
+          }
+        }
+      }
+    },
+    "Repair full coverage…" : {
+      "comment" : "Button: register the privileged helper again when it is not answering. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vollständige Abdeckung reparieren …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repair full coverage…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Réparer la couverture complète…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "修复完整覆盖…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Восстановить полный охват…"
+          }
+        }
+      }
+    },
+    "The privileged helper is not answering, so system processes are not being recorded." : {
+      "comment" : "Tooltip on the Repair full coverage button. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Das privilegierte Hilfsprogramm antwortet nicht, daher werden Systemprozesse nicht aufgezeichnet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The privileged helper is not answering, so system processes are not being recorded."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’outil d’assistance privilégié ne répond pas : les processus système ne sont pas enregistrés."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "特权辅助程序没有响应，因此系统进程未被记录。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Привилегированная вспомогательная программа не отвечает, поэтому системные процессы не записываются."
+          }
+        }
+      }
+    },
+    "On, but the helper is not answering, so system processes are not being recorded. Repairing registers it again; macOS may ask you to approve it." : {
+      "comment" : "SettingsView: full coverage status while the helper is registered but not answering. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ein, aber das Hilfsprogramm antwortet nicht, daher werden Systemprozesse nicht aufgezeichnet. Eine Reparatur registriert es neu; macOS fragt dich eventuell erneut nach deiner Genehmigung."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On, but the helper is not answering, so system processes are not being recorded. Repairing registers it again; macOS may ask you to approve it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activé, mais l’outil d’assistance ne répond pas : les processus système ne sont pas enregistrés. La réparation l’enregistre à nouveau ; macOS peut vous demander de l’approuver."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "已开启，但辅助程序没有响应，因此系统进程未被记录。修复会重新注册该辅助程序；macOS 可能会要求您再次批准。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Вкл., но вспомогательная программа не отвечает, поэтому системные процессы не записываются. Восстановление зарегистрирует её заново; macOS может попросить вас подтвердить это."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

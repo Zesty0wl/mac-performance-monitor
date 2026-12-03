@@ -44,6 +44,11 @@ final class SamplerModel: ObservableObject {
     @Published private(set) var activeAlerts: [Alert] = []
     @Published private(set) var alertObservations: [AlertIncident] = []
 
+    /// Whether the privileged helper is actually reading system processes
+    /// while full coverage is wanted, from the last process scan. Published
+    /// only when it changes. `HelperManager` and the coverage line read it.
+    @Published private(set) var helperCoverage = HelperCoverageReport()
+
     /// Identities the user force-quit through MacPerfMonitor within the retention
     /// window, so the process list can keep showing them greyed out as clear
     /// confirmation that the kill took effect instead of the row just vanishing.
@@ -546,6 +551,18 @@ final class SamplerModel: ObservableObject {
     private var leakingIDs: Set<ProcessIdentity> = []
     private var pressureMonitor: MemoryPressureMonitor?
 
+    /// Full-coverage expectation set by `HelperManager`, and the watch that
+    /// turns it and each scan into a `CoverageGap`. Confined to `queue`.
+    private var fullCoverageWanted = false
+    private var fullCoverageAwaitingApproval = false
+    private var coverageWatch = HelperCoverageWatch()
+    private var publishedCoverage = HelperCoverageReport()
+
+    /// The long-growth scan of the hourly history (`longGrowthBoard`) rides on
+    /// the leak scan, at most this often: it judges hours, not minutes.
+    private var lastLongGrowthScan = Date.distantPast
+    private let longGrowthScanInterval: TimeInterval = 15 * 60
+
     /// Sink for fired alerts, invoked on the main thread. The app points this at
     /// the notification center; left as a no-op it simply does nothing.
     var onAlertsFired: ([Alert]) -> Void = { _ in }
@@ -820,6 +837,49 @@ final class SamplerModel: ObservableObject {
         scanQueue.async { [weak self] in
             self?.sampler.onPrivilegedReadFailure = { DispatchQueue.main.async { handler() } }
         }
+    }
+
+    /// Tell the model whether the user wants full coverage, and whether macOS
+    /// is holding the helper for approval, so a scan that reads no process
+    /// through the helper counts as a coverage gap (`HelperCoverageWatch`).
+    func setFullCoverageExpectation(wanted: Bool, awaitingApproval: Bool) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.fullCoverageWanted = wanted
+            self.fullCoverageAwaitingApproval = awaitingApproval
+            if !wanted {
+                self.coverageWatch.reset()
+                self.publishCoverage(helperAnswered: false)
+            }
+        }
+    }
+
+    /// Fold a finished scan into the coverage watch. Runs on `queue`.
+    private func updateCoverageWatch(_ processes: [ProcessSample], unreadable: Int) {
+        var helperReads = 0
+        for process in processes where process.dataSource == .privilegedHelper {
+            helperReads += 1
+        }
+        coverageWatch.update(
+            now: Date(), wanted: fullCoverageWanted,
+            awaitingApproval: fullCoverageAwaitingApproval, helperReads: helperReads,
+            unreadable: unreadable)
+        publishCoverage(helperAnswered: helperReads > 0)
+    }
+
+    /// Publish the coverage report on main, only when it changed. Runs on `queue`.
+    private func publishCoverage(helperAnswered: Bool) {
+        let report = HelperCoverageReport(gap: coverageWatch.gap, helperAnswered: helperAnswered)
+        guard report != publishedCoverage else { return }
+        if report.gap != publishedCoverage.gap, let gap = report.gap {
+            AppLog.helper.notice(
+                "coverage gap since \(gap.since, privacy: .public): \(gap.reason.rawValue, privacy: .public)"
+            )
+        } else if report.gap == nil, publishedCoverage.gap != nil {
+            AppLog.helper.notice("coverage gap closed")
+        }
+        publishedCoverage = report
+        DispatchQueue.main.async { [weak self] in self?.helperCoverage = report }
     }
 
     /// UserDefaults key for the per-app network tracking opt-in, shared with
@@ -1475,6 +1535,7 @@ final class SamplerModel: ObservableObject {
         carriedProcesses = result.processes
         carriedUnreadable = result.unreadableProcessCount
         hasProcessSnapshot = true
+        updateCoverageWatch(result.processes, unreadable: result.unreadableProcessCount)
         guard let last = lastSystemTick else { return }
         let snapshot = Sampler.Snapshot(
             system: last.system, processes: result.processes,
@@ -1938,7 +1999,8 @@ final class SamplerModel: ObservableObject {
             cpu: cpu,
             gpu: lastSystemTick?.gpu,
             expectedInterval: max(2, interval),
-            processSnapshotAvailable: processesAvailable && !processes.isEmpty)
+            processSnapshotAvailable: processesAvailable && !processes.isEmpty,
+            coverage: coverageWatch.gap)
         let activeKinds = alertEngine.activeKinds
         let activeAlerts = alertEngine.activeAlerts
         let observations = alertEngine.observations
@@ -2048,13 +2110,40 @@ final class SamplerModel: ObservableObject {
         let live = Set(carriedProcesses.map(\.id))
         let config = LeakDetector.Config(
             maximumGap: max(180, Self.configuredStandardResInterval() * 2))
+        let scanStarted = Date()
+        let longGrowthDue =
+            alertConfig.leakEnabled
+            && scanStarted.timeIntervalSince(lastLongGrowthScan) >= longGrowthScanInterval
+        if longGrowthDue { lastLongGrowthScan = scanStarted }
         leakScanQueue.async { [weak self] in
             let result = Result {
                 try autoreleasepool { try store.leakBoard(config: config, liveIdentities: live) }
             }
+            // Multi-hour growth from the hourly tier (`RunawayMemory`), which the
+            // leak board's two-hour window cannot see.
+            let longGrowth: Result<[ProcessIdentity: RunawayMemory.Growth], Error>? =
+                longGrowthDue
+                ? Result {
+                    try autoreleasepool {
+                        try store.longGrowthBoard(liveIdentities: live, now: scanStarted)
+                    }
+                } : nil
             guard let self else { return }
             self.queue.async {
                 self.leakScanInFlight = false
+                switch longGrowth {
+                case .success(let findings):
+                    self.alertEngine.setLongGrowth(findings, at: scanStarted)
+                    if !findings.isEmpty {
+                        AppLog.alerts.notice(
+                            "long growth: \(findings.count, privacy: .public) processes")
+                    }
+                case .failure(let error):
+                    AppLog.alerts.error(
+                        "long-growth read failed: \(String(describing: error), privacy: .public)")
+                case nil:
+                    break
+                }
                 guard case .success(let entries) = result else {
                     if case .failure(let error) = result {
                         AppLog.alerts.error(

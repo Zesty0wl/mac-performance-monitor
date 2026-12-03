@@ -12,6 +12,10 @@ struct AlertInvestigation: Codable, Equatable, Sendable {
     /// Only a low-space alert: open the Disk tab rather than the timeline.
     var opensDisk: Bool { kinds == [.lowDiskSpace] }
 
+    /// Only a lost-coverage alert: open Settings, where full coverage is
+    /// repaired; there is no history of the missing processes to inspect.
+    var opensSettings: Bool { kinds == [.coverageLost] }
+
     init?(alerts: [Alert]) {
         guard let latest = alerts.map({ $0.evidence?.end ?? $0.date }).max(),
             let earliest = alerts.map({ $0.evidence?.start ?? $0.date }).min()
@@ -89,7 +93,11 @@ struct AlertNotification: Sendable {
     }
 
     private static func message(_ alert: Alert) -> String {
-        guard let previous = alert.previousNotification else { return alert.body }
+        // A coverage notice repeats only when its cause changes; its evidence
+        // value (minutes without coverage) means nothing on its own.
+        guard let previous = alert.previousNotification, alert.kind != .coverageLost else {
+            return alert.body
+        }
         let value: String
         if previous.unit == "bytes", previous.current.isFinite {
             value = ByteFormat.string(
