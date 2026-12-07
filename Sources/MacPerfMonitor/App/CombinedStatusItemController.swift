@@ -207,8 +207,10 @@ final class CombinedStatusItemController: NSObject, NSPopoverDelegate {
         // The marker is drawn over the image, so it is spelled out here for
         // the tooltip and VoiceOver, right after the read-out it marks.
         let summary = readouts.map { readout in
-            let text = [configuration.title(for: readout.metric), readout.value, readout.secondaryValue]
-                .compactMap { $0 }.joined(separator: " ")
+            let text = [
+                configuration.title(for: readout.metric), readout.value, readout.secondaryValue,
+            ]
+            .compactMap { $0 }.joined(separator: " ")
             return readout.showsLeakMarker ? text + ", " + t("Possible memory leak") : text
         }.joined(separator: ", ")
         let alarmSuffix =

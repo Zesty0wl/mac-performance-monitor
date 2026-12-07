@@ -213,6 +213,8 @@ private struct MenuBarDockSettingsView: View {
     /// Shared with `PresenceController`. Off by default: the Dock icon comes and
     /// goes with the windows unless the user asks for it to stay.
     @AppStorage(PresenceController.pinDefaultsKey) private var pinDockIcon = false
+    @AppStorage(DockTileMetric.defaultsKey) private var dockMetric = DockTileMetric.appIcon
+    @AppStorage(DockTileRange.defaultsKey) private var dockRange = DockTileRange.five
 
     var body: some View {
         Form {
@@ -303,6 +305,36 @@ private struct MenuBarDockSettingsView: View {
             } header: {
                 Text("Dock")
             }
+
+            Section {
+                Picker("Metric", selection: $dockMetric) {
+                    ForEach(DockTileMetric.allCases) { metric in
+                        Label(metric.title, systemImage: metric.symbolName).tag(metric)
+                    }
+                }
+                Picker("Time range", selection: $dockRange) {
+                    ForEach(DockTileRange.allCases) { range in
+                        Text(range.title).tag(range)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .disabled(!dockMetric.showsTrend)
+                if dockMetric.showsTrend {
+                    HStack {
+                        Text("Preview")
+                        Spacer()
+                        DockTilePreview(
+                            model: model, metric: dockMetric, range: dockRange,
+                            memoryReadout: menuBar.memoryReadout)
+                    }
+                }
+            } header: {
+                Text("Dock Icon")
+            } footer: {
+                Text(
+                    "Shows the chosen metric's recent trend in place of the app icon, and keeps the app in the Dock while it does. Memory follows the menu bar's Memory read-out."
+                )
+            }
         }
         .formStyle(.grouped)
     }
@@ -373,6 +405,41 @@ private struct MenuBarDockSettingsView: View {
         }
         return CombinedMenuBarImage.image(
             readouts: readouts, presentation: menuBar.presentation)
+    }
+}
+
+/// The Dock trend as it would draw now, from the history already sampled.
+///
+/// It takes the sampler as a plain value rather than observing it, so the
+/// Settings window's updates do not re-render it. It redraws once per slot of
+/// the chosen range, the same cadence as the Dock tile itself.
+private struct DockTilePreview: View {
+    let model: SamplerModel
+    let metric: DockTileMetric
+    let range: DockTileRange
+    let memoryReadout: MemoryReadout
+    @State private var bitmap = ChartBitmap()
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: DockTileBuckets.width(for: range))) { timeline in
+            if let image = image(at: timeline.date) {
+                Image(nsImage: image)
+                    .resizable()
+                    .frame(width: 64, height: 64)
+                    .accessibilityLabel("Dock icon preview")
+            }
+        }
+    }
+
+    private func image(at now: Date) -> NSImage? {
+        guard
+            let content = DockTileContent.make(
+                metric: metric,
+                samples: DockTileContent.recent(
+                    model.systemHistory.elements(), now: now, range: range),
+                now: now, range: range, memoryReadout: memoryReadout)
+        else { return nil }
+        return DockTileRenderer.image(content, bitmap: bitmap)
     }
 }
 

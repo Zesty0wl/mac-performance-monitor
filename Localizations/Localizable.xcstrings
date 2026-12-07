@@ -115601,13 +115601,301 @@
         }
       }
     },
+    "Application Icon" : {
+      "comment" : "Dock icon choice that keeps the normal app icon. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "App-Symbol"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Application Icon"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Icône de l’app"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "应用图标"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Значок приложения"
+          }
+        }
+      }
+    },
+    "%lld min" : {
+      "comment" : "Dock trend time range, in minutes. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%lld Min."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld min"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%lld min"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%lld 分钟"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%lld мин"
+          }
+        }
+      }
+    },
+    "Time range" : {
+      "comment" : "SettingsView: Dock trend time range picker. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zeitraum"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Time range"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Période"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "时间范围"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Период"
+          }
+        }
+      }
+    },
+    "Dock Icon" : {
+      "comment" : "SettingsView: section header for the Dock icon trend. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dock-Symbol"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock Icon"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Icône du Dock"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "程序坞图标"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Значок в Dock"
+          }
+        }
+      }
+    },
+    "Dock icon preview" : {
+      "comment" : "SettingsView: accessibility label for the Dock icon preview image. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vorschau des Dock-Symbols"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock icon preview"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aperçu de l’icône du Dock"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "程序坞图标预览"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Предпросмотр значка в Dock"
+          }
+        }
+      }
+    },
+    "Shows the chosen metric's recent trend in place of the app icon, and keeps the app in the Dock while it does. Memory follows the menu bar's Memory read-out." : {
+      "comment" : "SettingsView: footer for the Dock icon trend. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zeigt anstelle des App-Symbols den jüngsten Verlauf des gewählten Messwerts und hält die App so lange im Dock. Speicher folgt dem Speicher-Messwert der Menüleiste."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the chosen metric's recent trend in place of the app icon, and keeps the app in the Dock while it does. Memory follows the menu bar's Memory read-out."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Affiche la tendance récente de la mesure choisie à la place de l’icône de l’app, et garde l’app dans le Dock tant qu’elle s’affiche. La mémoire suit la Mesure de la mémoire de la barre des menus."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "以所选指标的近期趋势代替应用图标，并在显示期间将应用保留在程序坞中。内存跟随菜单栏的“内存读数”。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показывает недавний график выбранного показателя вместо значка приложения и, пока он показан, оставляет приложение в Dock. Память следует настройке «Показатель памяти» в строке меню."
+          }
+        }
+      }
+    },
+    "Load Average" : {
+      "comment" : "Dock icon trend metric: the 1-minute load average. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Durchschnittslast"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load Average"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Charge moyenne"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "平均负载"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Средняя нагрузка"
+          }
+        }
+      }
+    },
+    "Power Draw" : {
+      "comment" : "Dock icon trend metric: whole-Mac power draw in watts. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Leistungsaufnahme"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Power Draw"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Consommation électrique"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "功耗"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Потребляемая мощность"
+          }
+        }
+      }
+    },
     "Memory Usage" : {
       "comment" : "Menu bar RAM read-out: memory usage against installed RAM, or the pressure index. AI-generated translations; native-speaker review pending.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "Speicherauslastung"
           }
         },
@@ -115619,13 +115907,13 @@
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "Utilisation de la mémoire"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "内存使用率"
           }
         },
@@ -115643,7 +115931,7 @@
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "Speicher-Messwert"
           }
         },
@@ -115655,13 +115943,13 @@
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "Mesure de la mémoire"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "内存读数"
           }
         },
@@ -115679,7 +115967,7 @@
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "Der belegte Anteil des installierten RAMs, wobei komprimierter Speicher mit seiner ursprünglichen Größe zählt. Über 100 Prozent brauchen Apps mehr Speicher, als der Mac hat, und macOS hält den Rest komprimiert oder im Swap."
           }
         },
@@ -115691,13 +115979,13 @@
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "La part de la RAM installée qui est utilisée, la mémoire compressée comptant pour sa taille d’origine. Au-delà de 100 pour cent, les apps ont besoin de plus de mémoire que le Mac n’en a, et macOS garde le reste compressé ou dans le swap."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "已安装内存中正在使用的比例，被压缩内存按原始大小计算。超过百分之百时，应用所需的内存多于这台 Mac 的内存，macOS 会将其余部分压缩或放入交换空间。"
           }
         },
@@ -115715,7 +116003,7 @@
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "Der Druckindex von 0 bis 100 aus dem Dashboard. Er bleibt nahe 0, bis macOS stark komprimiert oder in den Swap auslagert, egal wie viel RAM belegt ist."
           }
         },
@@ -115727,13 +116015,13 @@
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "L’indice de pression de 0 à 100 du tableau de bord. Il reste proche de 0 tant que macOS ne compresse pas ou ne recourt pas beaucoup au swap, quelle que soit la quantité de RAM utilisée."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "仪表盘中的 0 到 100 压力指数。在 macOS 大量压缩内存或使用交换空间之前，无论使用了多少内存，它都接近 0。"
           }
         },
@@ -115751,7 +116039,7 @@
       "localizations" : {
         "de" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "%@ benötigt"
           }
         },
@@ -115763,13 +116051,13 @@
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "%@ nécessaires"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "needs_review",
             "value" : "需要 %@"
           }
         },

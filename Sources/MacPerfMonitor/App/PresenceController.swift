@@ -20,7 +20,8 @@ import Combine
 /// One preference pins the regular policy for people who want the app in the
 /// Dock permanently. It is off by default and keeps the old `showDockIcon` key,
 /// because the old meaning, "also show a Dock icon while running", is exactly
-/// the case the pin now covers.
+/// the case the pin now covers. Choosing a metric trend for the Dock icon pins
+/// it too, since a trend nobody can see without opening a window is no use.
 ///
 /// The policy only ever changes between windows, never under one (#178).
 /// Switching policy while a window is being ordered in or torn down is what
@@ -73,9 +74,15 @@ final class PresenceController {
         apply()
     }
 
-    /// Whether the user has pinned the Dock icon for the background case.
+    /// Called after the activation policy changes, so the Dock trend can draw
+    /// as soon as the icon appears.
+    var onPolicyChange: (() -> Void)?
+
+    /// Whether the app keeps its Dock icon with no window open: the user
+    /// pinned it, or the icon shows a metric trend.
     private var isPinned: Bool {
         UserDefaults.standard.bool(forKey: Self.pinDefaultsKey)
+            || DockTileMetric.current().showsTrend
     }
 
     /// A window is about to be opened. Become regular now, before it is ordered
@@ -174,6 +181,7 @@ final class PresenceController {
             "activation policy: \(Self.name(desired), privacy: .public)\(accepted ? "" : " (refused)", privacy: .public)"
         )
         verifyPolicy(desired)
+        onPolicyChange?()
         return true
     }
 

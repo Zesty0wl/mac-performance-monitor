@@ -8,27 +8,40 @@ Notable changes to Mac Performance Monitor. This project follows
 
 ### Added
 
+- **The Dock icon can show a live trend.** Settings > Menu Bar & Dock and the
+  Dock icon's menu can swap the app icon for the recent trend of one metric:
+  load average, CPU, memory, GPU, power draw, network (↓ and ↑) or disk (R and
+  W), over 2, 5, 10 or 15 minutes. Memory shows the same figure as the menu
+  bar's RAM read-out. CPU, memory and GPU use a 0 to 100% scale (memory usage
+  stretches past 100 when apps need more than the Mac has) and load is scaled
+  to the core count; network, disk and power fit their averaged line, so one
+  short burst does not flatten the rest. Choosing a trend keeps the app in the
+  Dock with no window open. The tile redraws only when the trend moves on,
+  every 2 seconds on 2 minutes and every 7.5 seconds on 15, and not at all
+  while the displays sleep. Contributed by @georgeharker in #195 (#196).
+
 - **A red triangle beside RAM in the menu bar while a process's memory keeps
   growing.** When the process memory growth alert fires, the RAM read-out
   shows the same red triangle as the alerts marker, on its left, wherever RAM
   sits in the strip, so a possible leak is visible without opening the panel.
   The tooltip and VoiceOver add "Possible memory leak" after the RAM value.
   The triangle clears with the alert, and turning off Process memory growth in
-  Settings > Alerts turns it off.
+  Settings > Alerts turns it off. Contributed by @giorgio-zamparelli in #199.
 
 ### Changed
 
 - **The menu bar's RAM read-out can show how much memory is in use.** A new
-  Memory read-out setting in Settings > Menu Bar & Dock chooses between
-  Memory Pressure, the pressure index shown until now, and Memory Usage: app
-  memory, wired memory, and compressed memory at its original size, as a
-  share of installed RAM. Above 100, apps need more memory than the Mac has,
-  and macOS keeps the rest compressed or in swap. Until you choose, Macs with
-  24 GB of RAM or less keep the pressure index, which moves as they compress
-  and swap. Macs with more show usage, because there the index can sit at 0
-  however much memory is in use. The RAM panel's chart follows the setting,
-  stretching past 100 when needed, and its colour still follows macOS's
-  pressure level. The Dashboard, Explorer and alerts keep the pressure index.
+  Memory read-out setting in Settings > Menu Bar & Dock chooses between Memory
+  Pressure, the pressure index shown until now, and Memory Usage: app memory,
+  wired memory, and compressed memory at its original size, as a share of
+  installed RAM. Above 100, apps need more memory than the Mac has, and macOS
+  keeps the rest compressed or in swap. Until you choose, Macs with 24 GB of
+  RAM or less keep the pressure index, which moves as they compress and swap.
+  Macs with more show usage, because there the index can sit at 0 however much
+  memory is in use. The RAM panel's chart follows the setting, stretching past
+  100 when needed, and its colour still follows macOS's pressure level. The
+  Dashboard, Explorer and alerts keep the pressure index. Contributed by
+  @giorgio-zamparelli in #197.
 
 ### Fixed
 
@@ -40,7 +53,7 @@ Notable changes to Mac Performance Monitor. This project follows
   nobody could see, and nothing appeared. The RAM panel no longer hides
   itself, and a click now opens the panel beside the item whenever it is not
   on screen, whether its window was hidden or left on another Space or
-  display.
+  display. Contributed by @giorgio-zamparelli in #198.
 
 ## [2.8.1] - 2026-11-15
 

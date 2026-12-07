@@ -158,11 +158,19 @@ final class CombinedMenuBarConfiguration: ObservableObject {
         focusedMetric =
             savedFocus.flatMap { loadedMetrics.contains($0) ? $0 : nil }
             ?? loadedMetrics.first ?? .pressure
-        memoryReadout =
-            defaults.string(forKey: Self.memoryReadoutDefaultsKey)
-            .flatMap(MemoryReadout.init(rawValue:))
-            ?? MemoryReadout.automatic(physicalMemory: physicalMemory)
+        memoryReadout = Self.memoryReadout(in: defaults, physicalMemory: physicalMemory)
         persistSelection()
+    }
+
+    /// The RAM read-out the user chose, or the default for this Mac's RAM.
+    /// The Dock trend reads it here too, so memory shows the same figure in
+    /// the menu bar and the Dock.
+    static func memoryReadout(
+        in defaults: UserDefaults,
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
+    ) -> MemoryReadout {
+        defaults.string(forKey: memoryReadoutDefaultsKey).flatMap(MemoryReadout.init(rawValue:))
+            ?? MemoryReadout.automatic(physicalMemory: physicalMemory)
     }
 
     /// The name a read-out goes by in tooltips and VoiceOver. The RAM cell
