@@ -6,6 +6,8 @@ Notable changes to Mac Performance Monitor. This project follows
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-07
+
 ### Added
 
 - **The Dock icon can show a live trend.** Settings > Menu Bar & Dock and the
@@ -1674,7 +1676,8 @@ processes behind them.
 - A clean split between a headless, unit-tested data layer and the SwiftUI app. CI
   builds, tests, and lints on every push and pull request.
 
-[Unreleased]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.8.1.316...HEAD
+[Unreleased]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.9.0.317...HEAD
+[2.9.0]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.8.1.316...v2.9.0.317
 [2.8.1]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.8.0.315...v2.8.1.316
 [2.8.0]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.7.0.312...v2.8.0.315
 [2.7.0]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.6.0.306...v2.7.0.312
