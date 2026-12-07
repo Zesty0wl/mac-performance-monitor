@@ -40,7 +40,8 @@
 #
 # Prerequisites (run from Terminal.app so notarization can reach the keychain):
 #   - Developer ID Application + Developer ID Installer certs in the keychain.
-#   - notarytool keychain profile (NOTARY_PROFILE, default macperfmon-notary).
+#   - notarytool keychain profile (NOTARY_PROFILE, default macperfmon-notary), or
+#     an App Store Connect API key via NOTARY_KEY_PATH, NOTARY_KEY_ID, NOTARY_ISSUER.
 #   - Sparkle EdDSA key: secrets/sparkle_private_key.pem (or the login keychain).
 #   - gh CLI authenticated with write access to $REPO (GITHUB_REPO to override).
 set -euo pipefail
@@ -50,6 +51,16 @@ cd "$(dirname "$0")/.."
 APP_NAME="Mac Performance Monitor"
 APP="build/$APP_NAME.app"
 NOTARY_PROFILE="${NOTARY_PROFILE:-macperfmon-notary}"
+# Notary credentials: an App Store Connect API key when NOTARY_KEY_PATH,
+# NOTARY_KEY_ID and NOTARY_ISSUER are all set (works from any shell), otherwise
+# the keychain profile.
+if [[ -n "${NOTARY_KEY_PATH:-}" && -n "${NOTARY_KEY_ID:-}" && -n "${NOTARY_ISSUER:-}" ]]; then
+  NOTARY_AUTH=(--key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+  NOTARY_LABEL="API key $NOTARY_KEY_ID"
+else
+  NOTARY_AUTH=(--keychain-profile "$NOTARY_PROFILE")
+  NOTARY_LABEL="profile: $NOTARY_PROFILE"
+fi
 SPARKLE_TOOLS="Scripts/sparkle-tools"
 KEY_FILE="secrets/sparkle_private_key.pem"
 REPO="${GITHUB_REPO:-Zesty0wl/mac-performance-monitor}"
@@ -237,15 +248,15 @@ pkgbuild \
 rm -rf "$PKG_STAGE"
 
 # ---- 3) notarize + staple the pkg ------------------------------------------
-echo "==> Notarizing the pkg (profile: $NOTARY_PROFILE — can take a few minutes)"
-SUBMIT="$(xcrun notarytool submit "$PKG" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1)" || true
+echo "==> Notarizing the pkg ($NOTARY_LABEL, can take a few minutes)"
+SUBMIT="$(xcrun notarytool submit "$PKG" "${NOTARY_AUTH[@]}" --wait 2>&1)" || true
 echo "$SUBMIT"
 if ! grep -q "status: Accepted" <<<"$SUBMIT"; then
   echo "error: pkg notarization did not return Accepted." >&2
   SUBID="$(awk '/^[[:space:]]*id:/{print $2; exit}' <<<"$SUBMIT")"
   if [[ -n "$SUBID" ]]; then
     echo "       Apple's per-file reasons:" >&2
-    xcrun notarytool log "$SUBID" --keychain-profile "$NOTARY_PROFILE" >&2 || true
+    xcrun notarytool log "$SUBID" "${NOTARY_AUTH[@]}" >&2 || true
   fi
   exit 1
 fi
