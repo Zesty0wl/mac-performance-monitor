@@ -16,6 +16,20 @@ Notable changes to Mac Performance Monitor. This project follows
   The triangle clears with the alert, and turning off Process memory growth in
   Settings > Alerts turns it off.
 
+### Changed
+
+- **The menu bar's RAM read-out can show how much memory is in use.** A new
+  Memory read-out setting in Settings > Menu Bar & Dock chooses between
+  Memory Pressure, the pressure index shown until now, and Memory Usage: app
+  memory, wired memory, and compressed memory at its original size, as a
+  share of installed RAM. Above 100, apps need more memory than the Mac has,
+  and macOS keeps the rest compressed or in swap. Until you choose, Macs with
+  24 GB of RAM or less keep the pressure index, which moves as they compress
+  and swap. Macs with more show usage, because there the index can sit at 0
+  however much memory is in use. The RAM panel's chart follows the setting,
+  stretching past 100 when needed, and its colour still follows macOS's
+  pressure level. The Dashboard, Explorer and alerts keep the pressure index.
+
 ### Fixed
 
 - **Clicking the menu bar item opens its panel again when the panel was lost

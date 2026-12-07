@@ -185,7 +185,8 @@ final class CombinedStatusItemController: NSObject, NSPopoverDelegate {
         let metrics =
             configuration.presentation == .focus
             ? [configuration.focusedMetric] : configuration.selectedMetrics
-        let readouts = CombinedMenuBarReadouts.current(for: metrics, model: model)
+        let readouts = CombinedMenuBarReadouts.current(
+            for: metrics, model: model, memoryReadout: configuration.memoryReadout)
         let alarmCount = model.activeAlerts.count
         let signature =
             "\(configuration.presentation.rawValue)|\(alarmCount)|"
@@ -206,7 +207,7 @@ final class CombinedStatusItemController: NSObject, NSPopoverDelegate {
         // The marker is drawn over the image, so it is spelled out here for
         // the tooltip and VoiceOver, right after the read-out it marks.
         let summary = readouts.map { readout in
-            let text = [readout.metric.title, readout.value, readout.secondaryValue]
+            let text = [configuration.title(for: readout.metric), readout.value, readout.secondaryValue]
                 .compactMap { $0 }.joined(separator: " ")
             return readout.showsLeakMarker ? text + ", " + t("Possible memory leak") : text
         }.joined(separator: ", ")
@@ -405,7 +406,8 @@ final class CombinedStatusItemController: NSObject, NSPopoverDelegate {
             configuration.presentation == .focus
             ? [configuration.focusedMetric] : configuration.selectedMetrics
         guard !metrics.isEmpty else { return nil }
-        let readouts = CombinedMenuBarReadouts.current(for: metrics, model: model)
+        let readouts = CombinedMenuBarReadouts.current(
+            for: metrics, model: model, memoryReadout: configuration.memoryReadout)
         let local: NSPoint
         if let event = NSApp.currentEvent,
             (event.type == .leftMouseDown || event.type == .leftMouseUp),
