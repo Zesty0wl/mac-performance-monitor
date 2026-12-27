@@ -1,5 +1,26 @@
 # Release Checklist
 
+## 2.10.0 Release (27 December 2026)
+
+Tag `v2.10.0.318` pins commit `fcc4974312fd14c397c9a93c50b8138a71d194c9`.
+[Hosted CI](https://github.com/Zesty0wl/mac-performance-monitor/actions/runs/52154763601)
+passed on macOS 15 and the Xcode 27 runner for that commit. The app was built
+from `36fd614`. The only later change under `Sources` is a declaration in
+`RemoteIdentity.swift` for compilers before Swift 6.4, which the release
+compiler skips, so the signed build was kept.
+
+The app and installer are notarized and stapled. The ZIP and package hold the
+same files as the signed app. The signed app opened a copy of real 2.9.0 history
+and recorded to it. Public downloads match the checked files, and the update
+verifies with the key in 2.9.0. Not tested before publishing: installing the
+package, and a full update through Sparkle.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `MacPerformanceMonitor.pkg` | `2cf4d78cce3698894cc7f7c4f8fa15e6d9e800d95999f48a9b0ccf386729face` |
+| `MacPerformanceMonitor-2.10.0.318.zip` | `cca60ae590890a0ecbb5e73d832149fc0d5a172d429873f5f027be0a072cc28a` |
+| `appcast.xml` | `e480ef0bd0c536022c774c755edba3c90a4be787d22c78e1eb1e531323ba1174` |
+
 ## Screenshot Refresh (27 December 2026)
 
 Dashboard, Explorer, Hardware and Ports were retaken for 2.10.0 on a Mac Studio
