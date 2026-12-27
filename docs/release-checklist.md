@@ -19,7 +19,7 @@ package, and a full update through Sparkle.
 | --- | --- |
 | `MacPerformanceMonitor.pkg` | `2cf4d78cce3698894cc7f7c4f8fa15e6d9e800d95999f48a9b0ccf386729face` |
 | `MacPerformanceMonitor-2.10.0.318.zip` | `cca60ae590890a0ecbb5e73d832149fc0d5a172d429873f5f027be0a072cc28a` |
-| `appcast.xml` | `e480ef0bd0c536022c774c755edba3c90a4be787d22c78e1eb1e531323ba1174` |
+| `appcast.xml` | `2b9a56c6f8cbfaf63b57e035b4fe212e4816bf1a6278d226b7e219ddc60312c0` |
 
 ## Screenshot Refresh (27 December 2026)
 
