@@ -22,14 +22,9 @@ final class ProcessDeepDiveModel: ObservableObject {
     func analyze(target: DeepDiveTarget, helper: HelperManager) {
         guard !isWorking else { return }
         let pid = target.pid
-        state = .working("Checking for the latest checks…")
+        let manifest = CheckCatalog.builtIn
+        state = .working("Profiling \(target.name) for 5 seconds…")
         Task {
-            // Make sure we run the newest signed catalog (downloads + verifies, falls
-            // back to the cached/built-in pack on any failure).
-            await CheckCatalogStore.shared.refresh()
-            let manifest = CheckCatalogStore.shared.manifest
-
-            state = .working("Profiling \(target.name) for 5 seconds…")
             let sampleOutput = await captureTool(.sample, pid: pid, helper: helper)
             state = .working("Reading open files and connections…")
             let fds = await captureFileDescriptors(pid: pid, helper: helper)

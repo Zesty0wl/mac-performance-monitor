@@ -1,9 +1,8 @@
 import Foundation
 
 /// A plain-language "what is this process?" glossary. Like the check catalog, it is
-/// data — a signed JSON file downloaded from the server and matched LOCALLY, so the
-/// set of explanations grows without an app release and no process name ever leaves
-/// the Mac. Pure + Codable, so it lives in Core and is unit-tested.
+/// data: a JSON file shipped in the app and matched LOCALLY, so no process name ever
+/// leaves the Mac. Pure + Codable, so it lives in Core and is unit-tested.
 public struct ProcessGlossary: Codable, Sendable, Equatable {
     public var version: Int
     public var entries: [Entry]

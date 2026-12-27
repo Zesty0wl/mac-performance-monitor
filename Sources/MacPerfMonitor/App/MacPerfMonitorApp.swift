@@ -674,12 +674,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             appState.loginItemPromptPending = loginItemManager.shouldOfferFirstRunPrompt
         }
 
-        // Pull the latest signed catalogs (diagnostic checks + the process glossary)
-        // so the deep dive and detail view show the freshest data; both fall back to
-        // their bundled copy on any failure.
-        CheckCatalogStore.shared.refreshInBackground()
-        ProcessGlossaryStore.shared.refreshInBackground()
-
         // First run (or first run after updating to a build with the setup
         // wizard): surface the wizard. New users get the education screens plus
         // the config steps; users who already saw the education get the config

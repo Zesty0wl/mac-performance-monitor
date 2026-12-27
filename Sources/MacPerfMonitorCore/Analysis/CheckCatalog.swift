@@ -1,9 +1,8 @@
 import Foundation
 
 /// A declarative diagnostic check: a condition over a named probe (from the fixed
-/// `DiagnosticProbes` allow-list), a severity, and message templates. Codable, so a
-/// signed manifest downloaded from the server can add or tune checks WITHOUT an app
-/// update — it references probe names, never commands.
+/// `DiagnosticProbes` allow-list), a severity, and message templates. Codable, so the
+/// checks are data: a rule references probe names, never commands.
 public struct CheckCondition: Codable, Sendable, Equatable {
     public var probe: String
     public var op: String  // ">=", "<=", ">", "<", "==", "!="
@@ -122,9 +121,8 @@ public enum CheckCatalog {
 
     // MARK: - Built-in pack
 
-    /// The default catalog shipped in the app — also the floor a server manifest
-    /// extends. Bump this whenever the built-in pack changes, so clients prefer it
-    /// over an older cached/server copy until a newer manifest is published.
+    /// The catalog shipped in the app. Bump the version whenever the pack changes;
+    /// the deep dive shows it.
     public static let builtIn = CheckManifest(
         version: 3,
         checks: [

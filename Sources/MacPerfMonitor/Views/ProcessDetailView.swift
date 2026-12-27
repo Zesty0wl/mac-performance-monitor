@@ -257,28 +257,26 @@ private struct ProcessDetailHeader: View {
     }
 }
 
-/// Plain-language "what is this process?" from the (downloadable) glossary,
+/// Plain-language "what is this process?" from the bundled glossary,
 /// with a derived fallback when we don't have a curated entry yet. The lookup
-/// (a longest-match scan of the glossary) runs once per process and glossary
-/// version, not on every tick.
+/// (a longest-match scan of the glossary) runs once per process, not on every
+/// tick.
 private struct ProcessDetailDescription: View {
     let identity: ProcessIdentity
     @EnvironmentObject private var model: SamplerModel
-    @ObservedObject private var glossaryStore = ProcessGlossaryStore.shared
     @State private var description: ResolvedDescription?
 
     private struct Key: Equatable {
         var name: String
         var bundleID: String?
         var path: String?
-        var source: ProcessGlossaryStore.Source
     }
 
     private var key: Key {
         let live = model.currentSample(for: identity)
         return Key(
             name: live?.name ?? "PID \(identity.pid)", bundleID: live?.bundleID,
-            path: live?.executablePath, source: glossaryStore.source)
+            path: live?.executablePath)
     }
 
     var body: some View {
@@ -291,12 +289,12 @@ private struct ProcessDetailDescription: View {
             }
         }
         .task(id: key) {
-            description = glossaryStore.describe(
+            description = ProcessGlossaryStore.shared.describe(
                 name: key.name, bundleID: key.bundleID, path: key.path)
         }
     }
 
-    /// Curated lines come from the signed glossary and may use markdown. A
+    /// Curated lines come from the bundled glossary and may use markdown. A
     /// derived line embeds the process's own path ("Part of <app>"), which
     /// anyone can name `[x](https://...)`, so it is shown verbatim, never as
     /// a link.
