@@ -1,6 +1,6 @@
 # Remote monitoring: design
 
-Status: proposal. Nothing here is built.
+Status: in progress. Step 1, the Explorer source, is built.
 
 See live readings, history and warnings from other Macs on the same network, in
 Explorer. It is for one person or a small business looking after a few Macs:
@@ -49,7 +49,7 @@ The other tabs stay about this Mac in the first version.
 window, a process search, the processes at a time, the machine row at a time, and
 the latest live sample. Those calls become a protocol, `ExplorerSource`:
 
-- `LocalExplorerSource` wraps the calls that exist now.
+- `SamplerModel` is the source for this Mac.
 - `RemoteExplorerSource` sends the same requests to a paired Mac.
 
 That first step changes no behaviour and can ship alone.
@@ -82,8 +82,8 @@ read-only database connection, as `mpm` does now, and from the latest sample.
 
 1. Each Mac creates its own key and certificate, stored in its keychain.
 2. **Pair a viewer** shows a code that works once, for ten minutes. It contains
-   the Mac's certificate fingerprint and a random 128-bit secret. It is about 50
-   characters, meant to be copied and pasted, over Screen Sharing for example.
+   the Mac's certificate fingerprint, a random 128-bit secret and where to find it. It is
+   meant to be copied and pasted, over Screen Sharing for example.
 3. The viewer connects with TLS 1.3, checks the fingerprint, and sends the secret
    with its own certificate.
 4. Both sides store the other's certificate. Later connections need both, and
@@ -120,8 +120,12 @@ mpm share off
   pairing sends a notification on the shared Mac and stays listed until removed.
 - The MCP server (`mpm mcp`) does not offer these commands, so an AI agent cannot
   turn sharing on through it.
-- Check early whether macOS asks for local network permission or a firewall
-  exception on the shared Mac, since nobody is there to answer.
+- The shared Mac must work with nobody there to answer a prompt. Tested on macOS
+  26.5.2 with a signed app opened normally: it accepted a connection from another
+  Mac on the network with no local network permission. Advertising by Bonjour was
+  never confirmed, and Apple's TN3179 says it needs that permission. So sharing
+  must never depend on Bonjour. The firewall was off, so that case is still to be
+  tested.
 
 ## Limits on requests
 
@@ -161,8 +165,10 @@ proposed in #200.
 - **Sleep.** A sleeping Mac is offline.
 - **History needs recording turned on** on each Mac. Different intervals and
   retention give different detail, and gaps are drawn as gaps.
-- **Address changes.** Macs are found again by Bonjour, which advertises a Mac
-  only while sharing is on.
+- **Address changes.** The pairing code carries the shared Mac's addresses and
+  `.local` name, and the viewer remembers what last worked. Bonjour only helps to
+  find a Mac again, because it needs permission on the shared Mac. A viewer needs
+  that permission too, but somebody is there to give it.
 
 ## Privacy wording
 
