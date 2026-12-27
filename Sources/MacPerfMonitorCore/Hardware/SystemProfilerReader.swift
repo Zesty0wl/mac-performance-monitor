@@ -73,8 +73,13 @@ public enum SystemProfilerNodes {
     ) -> [HardwareNode] {
         items.enumerated().map { index, item in
             node(
-                from: item, id: "\(parentID)/\(dataType)/\(index)", dataType: dataType,
-                systemImage: systemImage,
+                from: item,
+                // A volume goes by its disk, not its place in the list, so a
+                // page stays on the same one when another disk mounts.
+                id: "\(parentID)/\(dataType)/"
+                    + ((dataType == "SPStorageDataType" ? item["bsd_name"] as? String : nil)
+                        ?? "\(index)"),
+                dataType: dataType, systemImage: systemImage,
                 fallbackTitle: (items.count == 1 ? soleTitles[dataType].map { t($0) } : nil)
                     ?? t("Item %@", "\(index + 1)"))
         }
@@ -186,9 +191,12 @@ public enum SystemProfilerNodes {
                     record: nested, label: innerLabel, key: innerKey, to: &scratch,
                     childIDBase: "\(childIDBase)/\(childOffset)", childOffset: &scratchOffset,
                     dataType: dataType, systemImage: systemImage)
-                node.properties += scratch.properties.map {
-                    HardwareProperty(
-                        $0.label, $0.value, group: "\(label): \($0.group ?? innerLabel)")
+                // Only the group changes, so the property keeps what its English
+                // label said about it.
+                node.properties += scratch.properties.map { property in
+                    var property = property
+                    property.group = "\(label): \(property.group ?? innerLabel)"
+                    return property
                 }
                 node.children += scratch.children
             case let records as [[String: Any]]:
@@ -251,7 +259,8 @@ public enum SystemProfilerNodes {
             let source = item["spnetworkvolume_mntfromname"] as? String
                 ?? item["spnetworkvolume_fsmtnonname"] as? String
         {
-            return source.hasPrefix("//") ? t("File server") : t("Mounted by macOS")
+            return source.hasPrefix("//") || source.contains(":/")
+                ? t("File server") : t("Mounted by macOS")
         }
         for key in subtitleKeys {
             if let raw = item[key], let text = HardwareLabel.value(raw, key: key), !text.isEmpty,

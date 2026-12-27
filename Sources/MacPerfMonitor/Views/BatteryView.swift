@@ -360,7 +360,11 @@ struct BatteryView: View {
     }
 
     private func healthPanel(_ battery: BatterySample) -> some View {
-        BatteryPanel("Battery health", systemImage: "cross.case") {
+        // macOS's own verdict too, once the Hardware page has read it.
+        let needsService =
+            !battery.isHealthyCondition
+            || HardwareExplorerModel.shared.facts.batteryNeedsService == true
+        return BatteryPanel("Battery health", systemImage: "cross.case") {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(battery.healthPercent.map { BatteryFormat.percent($0) } ?? "—")
                     .font(.title.monospacedDigit().weight(.semibold))
@@ -372,8 +376,8 @@ struct BatteryView: View {
             Divider().opacity(0.5)
             detailRow("Cycle count", battery.cycleCount.map { "\($0)" } ?? "—")
             detailRow(
-                "Condition", battery.isHealthyCondition ? t("Normal") : t("Service"),
-                valueColor: battery.isHealthyCondition ? .green : .orange)
+                "Condition", needsService ? t("Service") : t("Normal"),
+                valueColor: needsService ? .orange : .green)
             if let manufacturer = battery.manufacturer {
                 detailRow("Manufacturer", manufacturer, truncationMode: .tail)
             }

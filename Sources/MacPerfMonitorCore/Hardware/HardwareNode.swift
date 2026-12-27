@@ -417,13 +417,17 @@ public enum HardwareSearch {
         "power": ["battery", "charger"], "ports": ["usb", "usbc"], "software": ["macos"],
     ]
 
-    /// Whether `text` holds the query, or for several words any one of them.
+    /// Whether `text` holds the query, or for several words, any one of them
+    /// as a word: "mac address" does not mark "macOS".
     public static func highlights(_ text: String, query: String) -> Bool {
         let folded = fold(query.trimmingCharacters(in: .whitespaces))
         guard !folded.isEmpty else { return false }
         let text = fold(text)
-        return text.contains(folded)
-            || folded.split(separator: " ").contains { $0.count > 1 && text.contains($0) }
+        if text.contains(folded) { return true }
+        let words = Set(folded.split(separator: " ").map(String.init))
+        guard words.count > 1 else { return false }
+        let tokens = Set(text.split { !$0.isLetter && !$0.isNumber }.map(String.init))
+        return !words.isDisjoint(with: tokens)
     }
 
     /// Lowercased without accents or hyphens, so "wifi" finds "Wi-Fi".

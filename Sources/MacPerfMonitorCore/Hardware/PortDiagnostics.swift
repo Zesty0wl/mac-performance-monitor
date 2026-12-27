@@ -287,7 +287,7 @@ enum PortNodes {
                     "Supports", supported.map(PortLink.displayName).joined(separator: ", ")))
         }
         let active = port.transportsActive.filter { $0 != "CC" }
-        if port.isConnected {
+        if port.isConnected, !active.isEmpty || device == t("Power only") {
             properties.append(
                 HardwareProperty(
                     "In use",

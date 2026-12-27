@@ -99,7 +99,11 @@ extension HardwareFacts {
             }
         }
         let visible = (volumes ?? []).enumerated().filter { rank($0.element) < 3 }
-            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .sorted {
+                // A backup kept beside other volumes must not stand for them.
+                (rank($0.element), $0.element.isBackup == true ? 1 : 0, $0.offset)
+                    < (rank($1.element), $1.element.isBackup == true ? 1 : 0, $1.offset)
+            }
         var seen = Set<String>()
         var picked: [Volume] = []
         for (_, volume) in visible {
@@ -124,17 +128,19 @@ public enum HardwarePrivacy {
         "Computer name", "Host name", "User", "Unique ID", "Switch UID", "ID", "Platform", "URI",
         "BSSID", "SSID", "Network", "Destination", "Destination address", "Router", "Routers",
         "Servers", "Server", "DNS servers", "Domain", "Search domains", "Additional routes",
-        "Exceptions",
+        "Exceptions", "Mounted from",
     ]
 
     static func isIdentifier(englishLabel label: String) -> Bool {
         labels.contains(label) || isCovered(englishLabel: label)
-            || label.lowercased().contains("mac address")
+            || label.hasPrefix("Proxy server") || label.lowercased().contains("mac address")
     }
 
     static func isCovered(englishLabel label: String) -> Bool {
         let lower = label.lowercased()
-        return ["serial n", "uuid", "udid"].contains { lower.contains($0) }
+        return ["serial n", "uuid", "udid", "unique id", "switch uid"].contains {
+            lower.contains($0)
+        }
     }
 
     public static var placeholder: String { t("Left out") }
@@ -185,7 +191,8 @@ public enum HardwarePrivacy {
         #"(?<![\d.])(10\.\d{1,3}|127\.\d{1,3}|169\.254|172\.(1[6-9]|2\d|3[01])|192\.168)(\.\d{1,3}){2}(?![\d]|\.\d)"#,
         // A file server or printer, with any account name.
         #"(?<![:\w/])//[^/\s]+"#, #"(?<=(smb|afp|nfs|ftp|ipp)://)[^/\s]+"#,
-        #"(?<=(ipps|cifs)://)[^/\s]+"#, #"(?<=dnssd://)[^/\s]+"#,
+        #"(?<=(ipps|cifs)://)[^/\s]+"#,
+        #"(?<=(lpd|dnssd)://)[^/\s]+"#, #"(?<=socket://)[^/\s]+"#,
         #"(?<=/Users/)[^/\s]+"#,
     ].map { try! NSRegularExpression(pattern: $0) }
 

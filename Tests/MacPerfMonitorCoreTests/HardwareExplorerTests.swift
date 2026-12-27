@@ -449,6 +449,7 @@ final class HardwareExplorerTests: XCTestCase {
         }
         XCTAssertTrue(HardwareSearch.highlights("Channel 40", query: "wifi channel"))
         XCTAssertFalse(HardwareSearch.highlights("Noise", query: "wifi channel"))
+        XCTAssertFalse(HardwareSearch.highlights("System macOS", query: "mac address"))
     }
 
     // MARK: - Leaving identifiers out
@@ -473,6 +474,10 @@ final class HardwareExplorerTests: XCTestCase {
                 HardwareProperty("Queue", "ipp://printer.example/EXAMPLE12345"),
                 HardwareProperty("Seen", "02:00:5e:10:00:01 at 192.168.1.1, 10.0.0.7, 2001:db8::7"),
                 HardwareProperty("Printer", "HP02005E1000AB"),
+                HardwareProperty("Mounted from", "films.example:/export/films"),
+                HardwareProperty("Proxy server (HTTP)", "proxy.example"),
+                HardwareProperty("HTTP proxy", "Enabled"),
+                HardwareProperty("Print address", "socket://spool.example:9100"),
                 HardwareProperty("Website", "https://www.apple.com/mac"),
                 HardwareProperty("Volume UUID", "00000000-1111-4222-8333-444444444444"),
                 HardwareProperty("Path", "/Users/sam/Library"),
@@ -504,14 +509,14 @@ final class HardwareExplorerTests: XCTestCase {
                 "10.0.0.7",
                 "02:00", "4222-8333", "02005E1000AB", "2001:db8", "SamsHouse", "81.2.69.160",
                 "home.example",
-                "printer.example",
+                "printer.example", "films.example", "proxy.example", "spool.example",
             ] {
                 XCTAssertFalse(text.contains(secret), secret)
             }
         }
         for kept in [
             "Mac Studio, Mac13,2", "24.2.643.5970", "10.15.7", "5.10.1.2", "20:54:01",
-            "Library", "https://www.apple.com/mac",
+            "HTTP proxy: Enabled", "Library", "https://www.apple.com/mac",
         ] {
             XCTAssertTrue(report.contains(kept), kept)
         }
@@ -562,10 +567,40 @@ final class HardwareExplorerTests: XCTestCase {
             volume("B", "/Volumes/B", free: 0, container: "disk6"),
         ]
         XCTAssertEqual(facts.overviewVolumes.map(\.name), ["HD", "A", "B"])
+        // A backup beside another volume does not hide that it is full.
+        facts.volumes = [
+            volume("TM", "/Volumes/TM", free: 1, backup: true, container: "disk5"),
+            volume("Films", "/Volumes/Films", free: 1, container: "disk5"),
+        ]
+        XCTAssertEqual(HardwareAttention.items(for: facts, lowDiskPercent: 10).count, 1)
         // More disks than the overview lists are still judged.
         facts.volumes = (0..<9).map { volume("V\($0)", "/Volumes/\($0)", free: 1) }
         XCTAssertEqual(facts.overviewVolumes.count, 6)
         XCTAssertEqual(HardwareAttention.items(for: facts, lowDiskPercent: 10).count, 9)
+    }
+
+    func testAVolumeKeepsItsPageWhenAnotherMounts() {
+        func ids(_ items: [[String: Any]]) -> [String: String] {
+            let nodes = SystemProfilerNodes.nodes(
+                from: SystemProfilerNodes.ordered(items, dataType: "SPStorageDataType"),
+                parentID: "storage", dataType: "SPStorageDataType", systemImage: "x")
+            return Dictionary(uniqueKeysWithValues: nodes.map { ($0.title, $0.id) })
+        }
+        let data: [String: Any] = [
+            "_name": "Data", "bsd_name": "disk3s5", "mount_point": "/System/Volumes/Data",
+        ]
+        let new: [String: Any] = [
+            "_name": "New", "bsd_name": "disk7s1", "mount_point": "/Volumes/New",
+        ]
+        XCTAssertEqual(ids([data])["Data"], ids([data, new])["Data"])
+    }
+
+    func testANestedSerialNumberIsStillAnIdentifier() {
+        let node = SystemProfilerNodes.nodes(
+            from: [["outer": ["inner": ["device_serial": "ABC"], "x": "y"]]], parentID: "p",
+            dataType: "SPUSBHostDataType", systemImage: "x")[0]
+        XCTAssertEqual(node.properties.first { $0.value == "ABC" }?.isCovered, true)
+        XCTAssertEqual(node.properties.first { $0.value == "y" }?.isIdentifier, false)
     }
 
     func testConnectedNeedsAnAddressTheNetworkGave() {

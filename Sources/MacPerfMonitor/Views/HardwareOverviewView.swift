@@ -13,8 +13,8 @@ struct HardwareOverviewView: View {
 
     private var facts: HardwareFacts { model.facts }
 
-    /// Two columns once each can be about a card wide.
-    static let twoColumnWidth: CGFloat = 780
+    /// Two columns once each fits the widest chip diagram, an Ultra's, on one row.
+    static let twoColumnWidth: CGFloat = 930
 
     var body: some View {
         GeometryReader { proxy in
@@ -379,8 +379,9 @@ private struct HardwarePortsCard: View {
                         .font(.callout)
                     }
                     Text(
-                        "Numbered as macOS reports them, which may not match their order on the "
-                            + "case. Plugging something in updates this page."
+                        t(
+                            "Numbered as macOS reports them, which may not match their order on the "
+                                + "case. Plugging something in updates this page.")
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)

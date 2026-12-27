@@ -14,6 +14,7 @@ struct HardwareView: View {
         false
     @FocusState private var searchFocused: Bool
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var sampler: SamplerModel
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,6 +35,10 @@ struct HardwareView: View {
         }
         .onChange(of: appState.mainWindowVisible) { _, visible in
             if visible { model.refreshStorageIfStale() }
+        }
+        .onReceive(sampler.liveTick) {
+            guard appState.mainWindowVisible else { return }
+            model.refreshStorageIfStale(after: HardwareExplorerModel.storageOpenAge)
         }
         .onDisappear { model.watchPorts(false) }
     }
@@ -287,7 +292,11 @@ private struct HardwareDetail: View {
             } else if let id = model.selectedID, let node = model.node(withID: id) {
                 HardwareNodeDetail(
                     node: node, path: model.path(to: id), section: model.sectionContaining(id),
-                    query: model.query, model: model)
+                    query: model.query, model: model
+                )
+                // A page of its own: nothing uncovered on one device stays
+                // uncovered on the next.
+                .id(id)
             } else if model.isRefreshing {
                 placeholder(t("Reading\u{2026}"))
             } else {
@@ -322,6 +331,17 @@ private struct HardwareNodeDetail: View {
     /// lead with the diagnostics.
     private var showsChildrenInline: Bool {
         section?.id != "ports" && (1...4).contains(node.children.count)
+    }
+
+    /// The disks a person opens, ahead of the ones macOS mounts for itself.
+    private var leadingChildren: [HardwareNode] {
+        guard isSectionRoot, section?.id == "storage" else { return [] }
+        let picked = node.children.filter { child in
+            child.properties.contains {
+                $0.label == t("Mount point") && ($0.value == "/" || $0.value.hasPrefix("/Volumes/"))
+            }
+        }
+        return (1...4).contains(picked.count) ? picked : []
     }
 
     @ViewBuilder
@@ -376,6 +396,17 @@ private struct HardwareNodeDetail: View {
                 if showsChildrenInline {
                     ForEach(node.children) { child in
                         inlinePanel(child)
+                    }
+                } else if !leadingChildren.isEmpty {
+                    ForEach(leadingChildren) { child in
+                        inlinePanel(child)
+                    }
+                    let shown = Set(leadingChildren.map(\.id))
+                    HardwarePanel(
+                        "Others", systemImage: "point.3.connected.trianglepath.dotted"
+                    ) {
+                        HardwareChildList(
+                            children: node.children.filter { !shown.contains($0.id) }, model: model)
                     }
                 } else if !node.children.isEmpty {
                     HardwarePanel(

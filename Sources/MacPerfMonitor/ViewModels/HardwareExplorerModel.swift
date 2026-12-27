@@ -31,6 +31,8 @@ final class HardwareExplorerModel: ObservableObject {
     @Published var query = ""
 
     private var generation = 0
+    private var sectionReads = 0
+    private var latestRead: [String: Int] = [:]
     /// Watches for plug events from the first time the Hardware tab shows.
     private var portMonitor: PortChangeMonitor?
     /// Whether the Hardware tab is on screen, so a plug event re-reads the
@@ -47,6 +49,10 @@ final class HardwareExplorerModel: ObservableObject {
     /// Disks fill and empty while the app runs, so they are read again when
     /// the page is shown and their last reading is older than this.
     static let storageMaxAge: TimeInterval = 60
+    /// How often they are read while the page stays open.
+    static let storageOpenAge: TimeInterval = 300
+    /// A disk came or went; read once things settle.
+    private var pendingStorageRead: Task<Void, Never>?
     private var storageReadAt: Date?
     private var volumeObservers: [NSObjectProtocol] = []
 
@@ -164,13 +170,18 @@ final class HardwareExplorerModel: ObservableObject {
         let specs = ids.compactMap { HardwareInventory.spec(withID: $0) }
         guard !specs.isEmpty else { return }
         let current = generation
+        sectionReads += 1
+        let read = sectionReads
+        for id in ids { latestRead[id] = read }
         Task.detached(priority: .utility) { [weak self] in
             guard let self else { return }
             let runner = SystemProfilerRunner()
             let sections = specs.map { HardwareInventory.capture($0, runner: runner) }
             await MainActor.run {
                 if ids.contains("storage") { self.storageReadAt = Date() }
-                self.replace(sections, generation: current)
+                // A slower, older read must not undo a newer one.
+                self.replace(
+                    sections.filter { self.latestRead[$0.id] == read }, generation: current)
             }
         }
     }
@@ -221,9 +232,7 @@ final class HardwareExplorerModel: ObservableObject {
                     forName: name, object: nil, queue: .main
                 ) { [weak self] _ in
                     MainActor.assumeIsolated {
-                        guard let self else { return }
-                        self.storageReadAt = nil
-                        if self.isWatchingPorts { self.refreshStorageIfStale() }
+                        self?.volumesChanged()
                     }
                 }
             }
@@ -235,12 +244,28 @@ final class HardwareExplorerModel: ObservableObject {
         }
     }
 
+    /// One disk can mount several volumes, a moment apart: read once, after
+    /// the last. During a full refresh the read waits its turn.
+    private func volumesChanged() {
+        storageReadAt = nil
+        pendingStorageRead?.cancel()
+        guard isWatchingPorts else { return }
+        pendingStorageRead = Task { [weak self] in
+            repeat {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+            } while self?.isRefreshing == true
+            self?.storageReadAt = nil
+            self?.refreshStorageIfStale()
+        }
+    }
+
     /// Read the disks again if the last reading is old. Called when the page
     /// or its window is shown, so a disk that was cleared is not still
     /// reported full.
-    func refreshStorageIfStale() {
+    func refreshStorageIfStale(after age: TimeInterval = storageMaxAge) {
         guard capturedAt != nil, !isRefreshing,
-            storageReadAt.map({ Date().timeIntervalSince($0) > Self.storageMaxAge }) ?? true
+            storageReadAt.map({ Date().timeIntervalSince($0) > age }) ?? true
         else { return }
         storageReadAt = Date()
         refreshSections(["storage"])
