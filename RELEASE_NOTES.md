@@ -24,7 +24,7 @@ example to check that a cluster running local AI shares its work evenly.
 
 Turn it on in Settings > Sharing on the Mac you want to see, then paste its
 pairing code into Explorer. A Mac without a screen can be set up over SSH with
-`mpm share`. Every Mac needs this version, with a user logged in.
+`mpm share`. Every Mac needs 2.10 or later, with a user logged in.
 
 Sharing is off until you turn it on. It is read-only, encrypted, works on your
 local network only, and answers only paired Macs at addresses you allow. History
