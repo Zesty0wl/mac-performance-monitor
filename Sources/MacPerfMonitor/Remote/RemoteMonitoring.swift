@@ -53,6 +53,8 @@ final class RemoteMonitoring: ObservableObject {
     private var host: RemoteHost?
     private var control: ShareControlServer?
     private var servesLive = false
+    private var remoteRate: (every: TimeInterval, asked: Date)?
+    private var remoteRateEnd: Task<Void, Never>?
     private var explorerVisible = false
     private var notices = RemoteNotices()
     private var flush: Task<Void, Never>?
@@ -221,6 +223,7 @@ final class RemoteMonitoring: ObservableObject {
         connected = []
         code = nil
         setServesLive(false)
+        endRemoteRate()
         answers.close()
     }
 
@@ -231,11 +234,15 @@ final class RemoteMonitoring: ObservableObject {
         case .status:
             if model.isRecordingHistory { setServesLive(false) }
             reply(.status(model.remoteStatus()))
-        case .live:
+        case .live(let every, let processes):
             setServesLive(!model.isRecordingHistory)
+            keepRemoteRate(every)
             reply(
                 .live(
-                    RemoteLive(system: model.liveSystem, processes: model.latest?.processes ?? [])))
+                    RemoteLive(
+                        system: model.liveSystem,
+                        processes: processes && !model.isRecordingHistory
+                            ? model.latest?.processes ?? [] : [])))
         case .pair: reply(.failed(.badRequest))
         default:
             guard model.hasHistory else { return reply(.failed(.historyUnavailable)) }
@@ -243,6 +250,31 @@ final class RemoteMonitoring: ObservableObject {
                 call, machineInterval: model.machineRecordingInterval,
                 processInterval: model.processRecordingInterval, reply: reply)
         }
+    }
+
+    /// Reads this Mac as often as the fastest viewer asks, and stops a few
+    /// seconds after they do.
+    private func keepRemoteRate(_ every: TimeInterval) {
+        if let rate = remoteRate, rate.every < every, Date().timeIntervalSince(rate.asked) < 5 {
+            return
+        }
+        remoteRate = (every, Date())
+        model.setRemoteInterval(every)
+        remoteRateEnd?.cancel()
+        remoteRateEnd = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(5, every * 2)))
+            if !Task.isCancelled { self?.endRemoteRate() }
+        }
+    }
+
+    private func endRemoteRate() {
+        remoteRateEnd?.cancel()
+        remoteRateEnd = nil
+        guard remoteRate != nil else { return }
+        remoteRate = nil
+        model.setRemoteInterval(nil)
+        // Nor is anybody looking at the processes any more.
+        setServesLive(false)
     }
 
     /// A Mac that is not recording reads its processes only while something is
@@ -291,7 +323,10 @@ final class RemoteMonitoring: ObservableObject {
                     state.viewers[index].lastSeen = date
                 }
             }
-            if !left.isEmpty, now.isEmpty { setServesLive(false) }
+            if !left.isEmpty, now.isEmpty {
+                setServesLive(false)
+                endRemoteRate()
+            }
         case .pairingEnded: code = nil
         }
     }

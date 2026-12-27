@@ -8,8 +8,9 @@ public enum RemoteCall: Codable, Sendable, Equatable {
     /// Only a Mac that is not paired yet sends this.
     case pair(proof: Data, name: String)
     case status
-    /// The newest sample with its processes, for a Mac that does not record.
-    case live
+    /// The newest machine reading, wanted again after `every` seconds. The
+    /// processes come too when asked for, for a Mac that does not record.
+    case live(every: TimeInterval, processes: Bool)
     case window(from: Date, to: Date, identities: [ProcessIdentity])
     case search(from: Date, to: Date, query: String)
     case processes(at: Date)
@@ -29,7 +30,8 @@ public enum RemoteCall: Codable, Sendable, Equatable {
         }
         switch self {
         case .pair(let proof, let name): return proof.count == 32 && name.utf8.count <= 400
-        case .status, .live: return true
+        case .status: return true
+        case .live(let every, _): return every.isFinite && (0.2...3600).contains(every)
         case .window(let from, let to, let identities):
             return usable(from, to) && identities.count <= 8
                 && identities.allSatisfy { $0.startTime.timeIntervalSince1970.isFinite }

@@ -36,7 +36,8 @@ final class RemoteMonitoringTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("history.sqlite")
         let hostNow = Date().addingTimeInterval(ahead)
-        let started = hostNow.addingTimeInterval(-5000)
+        // The database keeps start times as seconds since 1970.
+        let started = Date(timeIntervalSince1970: (hostNow.timeIntervalSince1970 - 5000).rounded())
         let identity = ProcessIdentity(pid: 77, startTime: started)
         do {
             let store = try SampleStore(url: url)
@@ -277,6 +278,52 @@ final class RemoteMonitoringTests: XCTestCase {
         explorer.stop()
     }
 
+    func testChartsFollowTheRefreshRateAndNotHowOftenAMacSaves() async throws {
+        let start = Date()
+        for (rate, expected) in [(0.25, 3), (60.0, 2)] {
+            let source = StubSource(rows: [
+                RemoteFixtures.row(at: start - 11, gpu: 10),
+                RemoteFixtures.row(at: start - 1, gpu: 10),
+            ])
+            let explorer = DataExplorerModel()
+            explorer.refreshInterval = { rate }
+            explorer.start(source: source, identities: [])
+            for _ in 0..<200 where explorer.system.isEmpty {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            source.liveSystem = RemoteFixtures.system(at: start, gpu: 70)
+            explorer.tick()
+            XCTAssertEqual(explorer.system.count, expected, "at \(rate) s")
+            explorer.stop()
+        }
+    }
+
+    func testSavedRowsFillAHoleBeforeTheChartGoesLiveAgain() async throws {
+        let start = Date()
+        let source = StubSource(rows: [RemoteFixtures.row(at: start - 300, gpu: 10)])
+        let explorer = DataExplorerModel()
+        explorer.refreshInterval = { 0.25 }
+        explorer.start(source: source, identities: [])
+        for _ in 0..<200 where explorer.system.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        source.rows = [
+            RemoteFixtures.row(at: start - 300, gpu: 10),
+            RemoteFixtures.row(at: start - 200, gpu: 20),
+            RemoteFixtures.row(at: start - 1, gpu: 20),
+        ]
+        source.liveSystem = RemoteFixtures.system(at: start, gpu: 70)
+        explorer.tick()
+        for _ in 0..<200 where explorer.system.count < 3 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(explorer.system.map(\.gpuUtilization), [10, 20, 20])
+        try await Task.sleep(for: .milliseconds(1000))
+        explorer.tick()
+        XCTAssertEqual(explorer.system.last?.gpuUtilization, 70)
+        explorer.stop()
+    }
+
     func testSwitchingMacKeepsNothingFromThePreviousOne() async throws {
         let end = Date()
         let first = StubSource(rows: [RemoteFixtures.row(at: end - 20, gpu: 10)])
@@ -320,13 +367,13 @@ private final class Box<Value>: @unchecked Sendable {
 @MainActor
 private final class StubSource: ExplorerSource {
     struct Failure: Error {}
-    let rows: [SystemHistoryPoint]?
+    var rows: [SystemHistoryPoint]?
     init(rows: [SystemHistoryPoint]?) { self.rows = rows }
     var hasHistory: Bool { true }
     var isRecordingHistory: Bool { true }
     var machineRecordingInterval: TimeInterval { 10 }
     var processRecordingInterval: TimeInterval { 60 }
-    var liveSystem: SystemSample? { nil }
+    var liveSystem: SystemSample?
     var latest: Sampler.Snapshot? { nil }
     var displayProcesses: [ProcessSample] { [] }
     func loadExplorerWindow(

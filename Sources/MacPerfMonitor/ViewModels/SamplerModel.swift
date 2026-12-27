@@ -157,6 +157,10 @@ final class SamplerModel: ObservableObject {
     /// Whether the Dock icon is showing a metric trend. It reads
     /// `systemHistory`, so it counts as watching like the menu bar item does.
     private var dockTileVisible = false
+    /// How often a paired Mac that is watching this one wants a reading. Only the
+    /// cheap machine reading speeds up for it: scans, saved history and what is
+    /// on screen here keep their own rates. Confined to `queue`.
+    private var remoteInterval: TimeInterval?
     /// The visible-surface cadence: `liveTick` (charts, the menu-bar image)
     /// and the on-screen row re-reads follow the refresh dial, while the 1 Hz
     /// system heartbeat keeps running underneath for logging and smoothing.
@@ -873,7 +877,7 @@ final class SamplerModel: ObservableObject {
         return s < 60 ? "\(s)s" : "\(s / 60)m"
     }
 
-    private static func configuredTableInterval() -> Double {
+    static func configuredTableInterval() -> Double {
         let v = UserDefaults.standard.double(forKey: tableIntervalKey)
         return tableIntervalChoices.contains(v) ? v : defaultTableInterval
     }
@@ -960,14 +964,30 @@ final class SamplerModel: ObservableObject {
             // and the process table sat empty for a full table interval.
             guard let self, s != self.tableIntervalSeconds else { return }
             self.tableIntervalSeconds = s
-            let baseInterval = LiveRefreshCadence.baseInterval(for: s)
-            let intervalChanged = baseInterval != self.interval
-            self.interval = baseInterval
-            self.recomputeScanCadence()
-            if intervalChanged, let timer = self.timer {
-                self.schedule(timer, fireImmediately: false)
-            }
+            if !self.applyBaseInterval() { self.recomputeScanCadence() }
         }
+    }
+
+    /// A paired Mac is watching at this rate, or nobody is when nil.
+    func setRemoteInterval(_ seconds: TimeInterval?) {
+        queue.async { [weak self] in
+            guard let self, seconds != self.remoteInterval else { return }
+            self.remoteInterval = seconds
+            self.applyBaseInterval()
+        }
+    }
+
+    /// Runs the timer at the finest rate the screen or a paired Mac needs.
+    /// Returns whether that changed anything. Must run on `queue`.
+    @discardableResult
+    private func applyBaseInterval() -> Bool {
+        let wanted = min(tableIntervalSeconds, remoteInterval ?? .infinity)
+        let baseInterval = LiveRefreshCadence.baseInterval(for: wanted)
+        guard baseInterval != interval else { return false }
+        interval = baseInterval
+        recomputeScanCadence()
+        if let timer { schedule(timer, fireImmediately: false) }
+        return true
     }
 
     /// Apply a new high-resolution logging interval at runtime, from Settings. This
@@ -1331,7 +1351,9 @@ final class SamplerModel: ObservableObject {
         // moment it is uncovered, and a hole in that line would read as "we
         // stopped measuring" rather than "you were in another app".
         let diagnostics = self.diagnostics
-        let anythingWatching = menuBarItemVisible || interactive || windowOpen || dockTileVisible
+        let anythingWatching =
+            menuBarItemVisible || interactive || windowOpen || dockTileVisible
+            || remoteInterval != nil
         if anythingWatching {
             DispatchQueue.main.async {
                 let publishStart = TickDiagnostics.now()

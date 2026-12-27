@@ -93,6 +93,10 @@ final class DataExplorerModel: ObservableObject {
     private var needsChartReplacement = false
     private var publishedFullScale: Set<String> = []
     private var tailInFlight = false
+    /// When each Mac's saved rows were last asked for; "" is the single Mac.
+    private var tailAsked: [String: Date] = [:]
+    /// The refresh rate chosen in the toolbar.
+    var refreshInterval: () -> TimeInterval = SamplerModel.configuredTableInterval
     private var comparedSystems: [String: [SystemHistoryPoint]] = [:]
     private var comparedInFlight: Set<String> = []
     private var comparedColors: [String: Int] = [:]
@@ -169,6 +173,7 @@ final class DataExplorerModel: ObservableObject {
         error = nil
         loadedAt = nil
         tailInFlight = false
+        tailAsked = [:]
         cursor.clear()
         clearObservation()
     }
@@ -260,7 +265,13 @@ final class DataExplorerModel: ObservableObject {
                 appendLive(from: mac)
                 continue
             }
-            guard comparedInFlight.insert(mac.id).inserted else { continue }
+            if appendLiveEdge(
+                from: mac.source, to: &comparedSystems[mac.id, default: []], key: mac.id)
+            {
+                continue
+            }
+            guard tailIsDue(mac.id), comparedInFlight.insert(mac.id).inserted else { continue }
+            tailAsked[mac.id] = Date()
             let request = generation
             let last = comparedSystems[mac.id]?.last?.date ?? domain.lowerBound
             let start = max(domain.lowerBound, last.addingTimeInterval(-120))
@@ -651,13 +662,21 @@ final class DataExplorerModel: ObservableObject {
     }
 
     func tick() {
-        guard active, followsLive, Date().timeIntervalSince(lastTick) >= 2 else { return }
+        // Below a second, redrawing more often than a reading moves the line by
+        // about a pixel costs energy and shows nothing.
+        let step = min(1, max(0.2, span / 1500)) * 0.9
+        guard active, followsLive, Date().timeIntervalSince(lastTick) >= step else { return }
         lastTick = Date()
         moveLiveEdge(Date())
         if isComparing {
             appendComparedTails()
         } else if usesRecordedHistory {
-            appendRecordedTail()
+            let live = source.map { appendLiveEdge(from: $0, to: &system, key: "") } ?? false
+            if live {
+                system.removeAll { $0.date < domain.lowerBound }
+                rebuild(replacing: false)
+            }
+            if !live || !identities.isEmpty { appendRecordedTail() }
         } else {
             appendLive()
             rebuild(replacing: false)
@@ -668,9 +687,41 @@ final class DataExplorerModel: ObservableObject {
         }
     }
 
+    private func tailIsDue(_ key: String) -> Bool {
+        Date().timeIntervalSince(tailAsked[key] ?? .distantPast) >= 1.8
+    }
+
+    /// Adds the newest reading straight from memory, so a chart can move faster
+    /// than the Mac saves. Returns false when saved rows are needed instead: the
+    /// chosen rate is no faster than saving, or readings are missing between
+    /// the last row and now.
+    private func appendLiveEdge(
+        from source: any ExplorerSource, to rows: inout [SystemHistoryPoint], key: String
+    ) -> Bool {
+        let interval = source.machineRecordingInterval
+        guard refreshInterval() < interval, let sample = source.liveSystem, let last = rows.last
+        else { return false }
+        // An average already covers the time up to its end.
+        let missing = sample.timestamp.timeIntervalSince(last.date) - last.bucketDuration
+        // Saved rows can have the same hole, if that Mac was asleep. Ask once.
+        let asked = Date().timeIntervalSince(tailAsked[key] ?? .distantPast) < 10
+        guard missing <= interval * 2.5 || (asked && !tailIsDue(key)) else { return false }
+        guard missing > 0 else { return true }
+        // Within one pixel, the newest reading replaces the one before it, so a
+        // long period does not collect a point a second.
+        if rows.count > 1, last.bucketDuration == 0,
+            last.date.timeIntervalSince(rows[rows.count - 2].date) < span / 3000
+        {
+            rows.removeLast()
+        }
+        rows.append(SystemHistoryPoint(sample: sample))
+        return true
+    }
+
     private func appendRecordedTail() {
-        guard !loading, !tailInFlight, let source else { return }
+        guard !loading, !tailInFlight, tailIsDue(""), let source else { return }
         tailInFlight = true
+        tailAsked[""] = Date()
         let request = generation
         let end = domain.upperBound
         let start = max(

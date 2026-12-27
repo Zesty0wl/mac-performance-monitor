@@ -45,13 +45,20 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
     private var polling: Task<Void, Never>?
     private var demand = Demand.none
     private var live: RemoteLive?
+    private var liveProcesses: (rows: [ProcessSample], date: Date)?
+    /// The refresh rate chosen on this Mac, which is how often to ask.
+    private let refreshInterval: () -> TimeInterval
     private var lastFailure: (date: Date, error: Error)?
 
     nonisolated let id: Fingerprint
     var name: String { record.name }
 
-    init(record: PairedMac, identity: RemoteIdentity, client: RemoteClient? = nil) {
+    init(
+        record: PairedMac, identity: RemoteIdentity, client: RemoteClient? = nil,
+        refreshInterval: @escaping () -> TimeInterval = SamplerModel.configuredTableInterval
+    ) {
         self.record = record
+        self.refreshInterval = refreshInterval
         self.identity = identity
         self.client = client
         id = record.fingerprint
@@ -67,8 +74,15 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
         guard new != .none else { return disconnect() }
         polling = Task { [weak self] in
             while !Task.isCancelled {
+                let asked = ContinuousClock.now
                 guard let pause = await self?.poll() else { return }
-                try? await Task.sleep(for: .seconds(pause))
+                // Waits in short steps, so a faster rate takes effect at once.
+                while !Task.isCancelled, let self {
+                    let wanted = pause ?? self.refreshInterval()
+                    let left = Duration.seconds(wanted) - (ContinuousClock.now - asked)
+                    guard left > .zero else { break }
+                    try? await Task.sleep(for: min(left, .seconds(pause == nil ? 1 : wanted)))
+                }
             }
         }
     }
@@ -79,25 +93,37 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
         client?.close()
         client = nil
         live = nil
+        liveProcesses = nil
         offlineSince = nil
         lastFailure = nil
         state = .idle
     }
 
-    /// Asks once, and returns the seconds to wait before asking again.
-    private func poll() async -> TimeInterval {
+    /// Asks once. Returns the seconds between questions, or nil to follow the
+    /// refresh rate.
+    private func poll() async -> TimeInterval?? {
         do {
-            if isRecordingHistory || status == nil || demand != .shown {
+            guard demand == .shown else {
                 try await refreshStatus()
-            } else if case .live(let live) = try await ask(.live) {
-                self.live = live
-                if Date().timeIntervalSince(statusDate) > 10 { try await refreshStatus() }
+                return .some(30)
             }
+            if status == nil || Date().timeIntervalSince(statusDate) > 10 {
+                try await refreshStatus()
+            }
+            let every = max(0.25, refreshInterval())
+            // The list of processes is large, and changes slowly.
+            let processes =
+                !isRecordingHistory
+                && Date().timeIntervalSince(liveProcesses?.date ?? .distantPast) >= 2
+            if case .live(let live) = try await ask(.live(every: every, processes: processes)) {
+                self.live = live
+                if processes { liveProcesses = (live.processes, Date()) }
+                if isRecordingHistory { liveProcesses = nil }
+            }
+            return .some(nil)
         } catch {
-            return demand == .shown ? 5 : 30
+            return .some(demand == .shown ? 5 : 30)
         }
-        guard demand == .shown else { return 30 }
-        return isRecordingHistory ? 5 : 2
     }
 
     private var statusDate = Date.distantPast
@@ -201,6 +227,7 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
         state = .offline(RemoteWording.describe(error))
         if offlineSince == nil { offlineSince = ProcessInfo.processInfo.systemUptime }
         live = nil
+        liveProcesses = nil
     }
 
     // MARK: ExplorerSource
@@ -217,14 +244,14 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
     }
 
     var latest: Sampler.Snapshot? {
-        guard live != nil, let system = liveSystem else { return nil }
+        guard liveProcesses != nil, let system = liveSystem else { return nil }
         return Sampler.Snapshot(
             system: system, processes: displayProcesses,
             unreadableProcessCount: status?.unreadableProcesses ?? 0)
     }
 
     var displayProcesses: [ProcessSample] {
-        (live?.processes ?? []).map {
+        (liveProcesses?.rows ?? []).map {
             var process = $0
             process.timestamp.addTimeInterval(-clockOffset)
             return process
