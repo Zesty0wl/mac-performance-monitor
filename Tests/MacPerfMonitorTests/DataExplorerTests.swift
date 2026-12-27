@@ -589,20 +589,42 @@ final class DataExplorerTests: XCTestCase {
             Layout(columns: 1, laneHeight: 550))
     }
 
-    func testTheOddMacOutIsNamedOnlyWhenItStandsApart() {
-        func odd(_ values: [Double?], _ unit: ExplorerUnit = .percent) -> String? {
+    func testMacNamesLoseOnlyWhatTheyAllShare() {
+        let distinct = ExplorerMetrics.distinct
+        XCTAssertEqual(distinct(["mac-studio-01", "mac-studio-02"]), ["01", "02"])
+        XCTAssertEqual(distinct(["Studio Left", "Studio Light"]), ["Left", "Light"])
+        XCTAssertEqual(distinct(["iris", "iridium"]), ["iris", "iridium"], "cut inside a word")
+        XCTAssertEqual(distinct(["mac-", "mac-2"]), ["mac-", "mac-2"], "a name was lost")
+        XCTAssertEqual(distinct(["mac-1"]), ["mac-1"])
+    }
+
+    func testTemperatureAxesHaveRoundQuarters() {
+        for domain in [47.0...78, 40...70, 0...31, 116.6...172.4] {
+            let round = DataExplorerModel.roundTemperatures(domain)
+            XCTAssertLessThanOrEqual(round.lowerBound, domain.lowerBound)
+            XCTAssertGreaterThanOrEqual(round.upperBound, domain.upperBound)
+            let quarter = (round.upperBound - round.lowerBound) / 4
+            XCTAssertEqual(quarter.truncatingRemainder(dividingBy: 5), 0, "\(domain)")
+        }
+    }
+
+    func testOddMacsAreNamedOnlyWhenTheyStandApart() {
+        func odd(_ values: [Double?], _ unit: ExplorerUnit = .percent) -> [String] {
             ComparedShare.odd(
                 values.enumerated().map {
                     ComparedShare(id: "\($0.offset)", name: "", chip: "", average: $0.element)
-                }, unit: unit)?.id
+                }, unit: unit
+            ).keys.sorted()
         }
-        XCTAssertEqual(odd([92, 90, 31, 94]), "2")
-        XCTAssertEqual(odd([5, 4, 60]), "2")
-        XCTAssertNil(odd([92, 90, 84, 94]), "an ordinary difference was flagged")
-        XCTAssertNil(odd([10, 40, 70, 95]), "Macs that all differ have no odd one")
-        XCTAssertNil(odd([90, 10]), "with two Macs neither is the odd one")
-        XCTAssertNil(odd([90, 10, nil]))
-        XCTAssertNil(odd([90, 10, 95], .watts), "watts depend on the Mac")
+        XCTAssertEqual(odd([92, 90, 31, 94]), ["2"])
+        XCTAssertEqual(odd([5, 4, 60]), ["2"])
+        // Two weak Macs must not hide each other.
+        XCTAssertEqual(odd([90, 91, 89, 90, 92, 90, 40, 41]), ["6", "7"])
+        XCTAssertEqual(odd([92, 90, 84, 94]), [], "an ordinary difference was flagged")
+        XCTAssertEqual(odd([10, 40, 70, 95]), [], "Macs that all differ have no odd one")
+        XCTAssertEqual(odd([90, 10]), [], "with two Macs neither is the odd one")
+        XCTAssertEqual(odd([90, 10, nil]), [])
+        XCTAssertEqual(odd([90, 10, 95], .watts), [], "watts depend on the Mac")
     }
 
     func testAChartRanksProcessesByWhatItShows() {
@@ -714,6 +736,88 @@ final class DataExplorerTests: XCTestCase {
                     to: root.appendingPathComponent("explorer-\(Int(width))\(suffix).png"))
                 XCTAssertFalse(descendants(host).isEmpty)
             }
+        }
+    }
+
+    /// The hardest case for the legend and the balance list: eight Macs with
+    /// long, numbered names, two of them doing much less than the rest.
+    func testNativeComparisonScreenshots() async throws {
+        guard let directory = ProcessInfo.processInfo.environment["MACPERF_EXPLORER_ARTIFACTS"]
+        else { return }
+        _ = NSApplication.shared
+        let end = Date()
+        let sources = (0..<8).map { index -> FakeExplorerSource in
+            let rows = stride(from: index == 3 ? 3000.0 : 0, through: 3600, by: 10).map {
+                offset -> SystemHistoryPoint in
+                let wave = abs(sin(offset / 300 + Double(index)))
+                let busy = index == 5 || index == 6 ? 35.0 : 82
+                return SystemHistoryPoint(
+                    date: end.addingTimeInterval(offset - 3600), pressurePercent: 30,
+                    appMemory: 4_000_000_000, wired: 2_000_000_000, compressed: 0,
+                    cachedFiles: 0, swapUsed: 0, cpuLoad: 0.2 + wave * 0.1,
+                    networkInBytesPerSec: wave * 1_000_000, networkOutBytesPerSec: 0,
+                    diskReadBytesPerSec: 0, diskWriteBytesPerSec: 0,
+                    gpuUtilization: busy + wave * 12, gpuPowerWatts: busy + wave * 20,
+                    cpuDieC: 60 + wave * 5, gpuDieC: 60)
+            }
+            return FakeExplorerSource(
+                window: ExplorerWindowData(
+                    domain: end.addingTimeInterval(-3600)...end, granularity: .raw, system: rows,
+                    processes: []),
+                machineInterval: 10)
+        }
+        let macs = sources.enumerated().map { index, source in
+            ComparedMac(
+                id: "mac-\(index)", name: "mac-studio-cluster-0\(index + 1)",
+                chip: "Apple M3 Ultra",
+                source: source)
+        }
+        for (width, height, appearance) in [
+            (1440.0, 940.0, NSAppearance.Name.darkAqua), (1000, 700, .aqua),
+        ] {
+            let model = DataExplorerModel()
+            let host = NSHostingView(
+                rootView: DataExplorerView(explorer: model, onImport: { _ in })
+                    .environmentObject(MonitorSelection()).environmentObject(AppState())
+                    .environmentObject(
+                        RemoteMonitoring(model: SamplerModel(persistenceEnabled: false))
+                    )
+                    .frame(width: width, height: height)
+                    .background(Color(nsColor: .windowBackgroundColor)))
+            host.sizingOptions = []
+            let window = NSWindow(
+                contentRect: CGRect(x: 100, y: 100, width: width, height: height),
+                styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: appearance)
+            window.contentView = host
+            defer { window.close() }
+            host.layoutSubtreeIfNeeded()
+            // After the view has appeared, which starts from this Mac alone.
+            try await Task.sleep(for: .milliseconds(200))
+            model.start(source: nil, identities: [])
+            model.zoom(3600 / model.span)
+            model.compare(macs)
+            for _ in 0..<20 {
+                sources.forEach { $0.reply() }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertEqual(model.shares["gpu"]?.count, 8)
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            func display(_ layer: CALayer) {
+                layer.displayIfNeeded()
+                for child in layer.sublayers ?? [] { display(child) }
+            }
+            if let layer = host.layer { display(layer) }
+            CATransaction.flush()
+            let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: image)
+            let root = URL(fileURLWithPath: directory, isDirectory: true)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try XCTUnwrap(image.representation(using: .png, properties: [:]))
+                .write(to: root.appendingPathComponent("compare-\(Int(width)).png"))
+            model.stop()
         }
     }
 

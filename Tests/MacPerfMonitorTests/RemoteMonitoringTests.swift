@@ -299,6 +299,26 @@ final class RemoteMonitoringTests: XCTestCase {
         }
     }
 
+    func testALiveSpikeStaysOnALongPeriod() async throws {
+        let start = Date()
+        let source = StubSource(rows: [RemoteFixtures.row(at: start - 1, gpu: 10)])
+        let explorer = DataExplorerModel()
+        explorer.refreshInterval = { 0.25 }
+        explorer.start(source: source, identities: [])
+        explorer.zoom(6 * 3600 / explorer.span)
+        for _ in 0..<200 where explorer.system.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        // One pixel of a 6 hour chart is longer than these are apart.
+        for gpu in [10.0, 100, 10] {
+            source.liveSystem = RemoteFixtures.system(at: Date(), gpu: gpu)
+            explorer.tick()
+            try await Task.sleep(for: .milliseconds(1000))
+        }
+        XCTAssertEqual(explorer.system.map(\.gpuUtilization), [10, 10, 100, 10])
+        explorer.stop()
+    }
+
     func testSavedRowsFillAHoleBeforeTheChartGoesLiveAgain() async throws {
         let start = Date()
         let source = StubSource(rows: [RemoteFixtures.row(at: start - 300, gpu: 10)])

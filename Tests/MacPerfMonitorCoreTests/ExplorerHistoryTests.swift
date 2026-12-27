@@ -44,6 +44,30 @@ final class ExplorerHistoryTests: XCTestCase {
         }
     }
 
+    func testTheScanThatCoversTheMomentIsUsed() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("explorer-scan-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try SampleStore(url: directory.appendingPathComponent("history.sqlite"))
+        let start = Date(timeIntervalSince1970: 1_700_000_400)
+        for (offset, cpu) in [(0.0, 1.0), (10, 95), (20, 2)] {
+            let date = start.addingTimeInterval(offset)
+            try store.insert(
+                Make.system(timestamp: date),
+                processes: [
+                    Make.process(timestamp: date, pid: 9, startTime: start, name: "p", cpu: cpu)
+                ])
+        }
+        func cpu(at offset: Double) throws -> Double? {
+            try store.explorerObservations(at: start.addingTimeInterval(offset), freshness: 60)
+                .first?.point.values[.cpu]
+        }
+        XCTAssertEqual(try cpu(at: 3), 95, "the spike at 3 s is in the scan made at 10 s")
+        XCTAssertEqual(try cpu(at: 10), 95)
+        XCTAssertEqual(try cpu(at: 25), 2, "with no later scan, the last one is used")
+    }
+
     func testAnIdleProcessThatHoldsTheMemoryIsKept() {
         let now = Date(timeIntervalSince1970: 1_700_000_400)
         let rows = (0..<300).map { index in

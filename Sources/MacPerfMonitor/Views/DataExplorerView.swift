@@ -35,7 +35,8 @@ struct DataExplorerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            toolbar
+            Steady(key: toolbarKey) { toolbar }
+                .equatable()
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
             Divider()
@@ -66,7 +67,8 @@ struct DataExplorerView: View {
             sampler?.addGPUConsumer()
             sampler?.addProcessConsumer()
             remote.setExplorerVisible(true)
-            if remote.isComparing { explorer.compare(comparedMacs) }
+            // Empty when Compare was turned off elsewhere in the meantime.
+            explorer.compare(remote.isComparing ? comparedMacs : [])
             explorer.start(source: source, identities: monitor.identities)
             openRemoteEvidence()
         }
@@ -174,6 +176,22 @@ struct DataExplorerView: View {
         investigate(pending.request, on: mac)
     }
 
+    /// Leaves the comparison for one of its Macs, keeping the period, the chart
+    /// and any pinned time, to find what it was doing.
+    private func openAlone(_ id: String) {
+        guard let source = comparedMacs.first(where: { $0.id == id })?.source else { return }
+        let lane = explorer.selectedLaneID
+        let pinned = explorer.cursor.pinned ? explorer.cursor.date : nil
+        let mac = remote.macs.first { $0.id.description == id }
+        remote.setComparing(false)
+        remote.select(mac?.id)
+        explorer.compare([])
+        explorer.switchSource(to: source, identities: monitor.identities)
+        explorer.showLane(lane)
+        explorer.selectedLaneID = lane
+        if let pinned { explorer.inspect(pinned) }
+    }
+
     private func investigate(_ request: AlertInvestigation, on mac: RemoteMac) {
         for identity in mac.selection.identities { mac.selection.remove(identity) }
         for identity in request.identities { mac.selection.add(identity) }
@@ -183,6 +201,16 @@ struct DataExplorerView: View {
         explorer.compare([])
         explorer.switchSource(to: mac, identities: request.identities)
         explorer.investigate(request)
+    }
+
+    /// Everything the toolbar shows. Live readings change none of it.
+    private var toolbarKey: [AnyHashable] {
+        [
+            explorer.span.rounded(), explorer.followsLive, explorer.loading,
+            explorer.lanes.isEmpty,
+            explorer.showsInspector, monitor.identities, isLocal, chartLayout, showDate,
+            requestedTime, requestedSeconds, openingTrace,
+        ]
     }
 
     private var toolbar: some View {
@@ -355,7 +383,14 @@ struct DataExplorerView: View {
                 .labelsHidden()
                 .padding(10)
             }
-            if sourcePane == 0 { metricSources } else { processSources }
+            if sourcePane == 0 {
+                Steady(key: [explorer.enabled, explorer.sourceQuery, explorer.isComparing]) {
+                    metricSources
+                }
+                .equatable()
+            } else {
+                processSources
+            }
         }
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
     }
@@ -497,6 +532,7 @@ struct DataExplorerView: View {
             .lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             if explorer.loading || explorer.preparing { ProgressView().controlSize(.mini) }
+            ExplorerTimeSteps(explorer: explorer, cursor: explorer.cursor)
             if explorer.focusedLaneID != nil {
                 Button("All charts") { explorer.focusedLaneID = nil }.controlSize(.small)
             }
@@ -661,6 +697,7 @@ struct DataExplorerView: View {
                     onZoom: { factor, fraction in explorer.zoom(factor, anchorFraction: fraction) }
                 ) { date in
                     explorer.selectedLaneID = lane.id
+                    if inspectorPane == 2 { inspectorPane = 0 }
                     explorer.inspect(date)
                 }
                 // The lane's height comes from `ExplorerLaneLayout`; the chart
@@ -710,7 +747,8 @@ struct DataExplorerView: View {
             }
             if inspectorPane == 0 {
                 ExplorerValueInspector(
-                    explorer: explorer, monitor: monitor, cursor: explorer.cursor
+                    explorer: explorer, monitor: monitor, cursor: explorer.cursor,
+                    openMac: openAlone
                 ) { inspectorPane = 1 }
             } else if inspectorPane == 1 {
                 processInspector
@@ -820,8 +858,12 @@ struct DataExplorerView: View {
 
     private var statusBar: some View {
         HStack(spacing: 12) {
-            Circle().fill(explorer.followsLive ? .green : .secondary).frame(width: 6, height: 6)
-            Text(explorer.followsLive ? t("Following live") : t("Fixed time window"))
+            if let mac = remote.selectedMac {
+                ExplorerFollowState(
+                    mac: mac, followsLive: explorer.followsLive, newest: explorer.newestReading)
+            } else {
+                ExplorerFollowLabel(followsLive: explorer.followsLive)
+            }
             Text(t("%@ charts", String(visibleLanes.count)))
             if let mac = remote.selectedMac { ExplorerMacNotes(mac: mac) }
             Spacer(minLength: 8)
@@ -841,7 +883,7 @@ struct DataExplorerView: View {
             }
             // Live charts say how new they are; this is for a fixed window.
             if !explorer.followsLive, let loadedAt = explorer.loadedAt {
-                Text(loadedAt, format: .dateTime.hour().minute().second())
+                Text(t("Loaded %@", loadedAt.formatted(.dateTime.hour().minute().second())))
             }
         }
         .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
@@ -894,6 +936,17 @@ struct DataExplorerView: View {
     }
 }
 
+/// Content that is redrawn only when `key` changes. Explorer publishes several
+/// times a second, and most of what surrounds the charts does not change then.
+private struct Steady<Content: View>: View, Equatable {
+    let key: [AnyHashable]
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
+
+    nonisolated static func == (first: Self, second: Self) -> Bool { first.key == second.key }
+}
+
 /// What was busiest at the pinned time, by the measure the chosen chart is
 /// about. One click on a chart shows it, one more charts the process.
 private struct ExplorerTopProcesses: View {
@@ -921,6 +974,15 @@ private struct ExplorerTopProcesses: View {
                     Button("Show All", action: showAll).buttonStyle(.link).font(.caption)
                 }
                 let rows = rank.ordered(explorer.observations)
+                if let read = rows.map(\.point.date).max() {
+                    // Processes are read less often than the charts.
+                    Text(
+                        t(
+                            "Processes read at %@",
+                            read.formatted(.dateTime.hour().minute().second()))
+                    )
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                }
                 ForEach(rows.prefix(6)) { row($0, rank: rank) }
                 if rows.isEmpty, !explorer.inspecting {
                     Text("No recent process observations at this time")
@@ -963,6 +1025,7 @@ private struct ExplorerValueInspector: View {
     @ObservedObject var explorer: DataExplorerModel
     let monitor: MonitorSelection
     let cursor: ExplorerCursor
+    let openMac: (String) -> Void
     let showProcesses: () -> Void
 
     var body: some View {
@@ -1000,7 +1063,7 @@ private struct ExplorerValueInspector: View {
                 }
                 if explorer.isComparing {
                     Divider()
-                    ExplorerBalanceList(explorer: explorer)
+                    ExplorerBalanceList(explorer: explorer, open: openMac)
                 }
                 if let lane = selected {
                     Divider()
@@ -1045,6 +1108,46 @@ private struct ExplorerValueInspector: View {
     }
 }
 
+/// Items in a row that continue on the next line when they run out of width.
+private struct Wrapped: Layout {
+    let spacing: CGFloat
+
+    private func rows(_ width: CGFloat, _ items: Subviews) -> (points: [CGPoint], size: CGSize) {
+        var points: [CGPoint] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var line: CGFloat = 0
+        for item in items {
+            let size = item.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width {
+                x = 0
+                y += line + 2
+                line = 0
+            }
+            points.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            line = max(line, size.height)
+        }
+        return (points, CGSize(width: width, height: y + line))
+    }
+
+    func sizeThatFits(
+        proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) -> CGSize {
+        rows(proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        for (item, point) in zip(subviews, rows(bounds.width, subviews).points) {
+            item.place(
+                at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y),
+                proposal: .unspecified)
+        }
+    }
+}
+
 /// A chart's values at the shared cursor, or its newest ones. Its own view, so
 /// that moving the pointer redraws these and not the charts.
 private struct ExplorerLaneValues: View {
@@ -1058,9 +1161,9 @@ private struct ExplorerLaneValues: View {
         if showsNames {
             // Names give way before values do.
             ViewThatFits(in: .horizontal) {
-                values(names: { $0 })
-                values(names: Self.short)
-                ScrollView(.horizontal, showsIndicators: false) { values(names: Self.short) }
+                HStack(spacing: 12) { values(names: { $0 }) }
+                HStack(spacing: 12) { values(names: Self.short) }
+                Wrapped(spacing: 12) { values(names: Self.short, distinct: true) }
             }
         } else {
             values(names: { _ in nil })
@@ -1070,28 +1173,67 @@ private struct ExplorerLaneValues: View {
     /// A process name without its PID, and no longer than a value needs.
     private static func short(_ name: String) -> String? {
         let name = name.components(separatedBy: " \u{B7} PID ").first ?? name
-        return name.count > 16 ? name.prefix(15) + "\u{2026}" : name
+        // Numbered Macs and helpers differ at the end.
+        return name.count > 18 ? name.prefix(8) + "\u{2026}" + name.suffix(8) : name
     }
 
-    private func values(names: @escaping (String) -> String?) -> some View {
+    private func values(
+        names: @escaping (String) -> String?, distinct: Bool = false
+    ) -> some View {
         let model = lane.feed.model
-        return HStack(spacing: 12) {
-            ForEach(Array(model.series.enumerated()), id: \.offset) { _, series in
-                let reading = DataExplorerModel.reading(series, at: cursor.date, model: model)
-                let value = reading.value.map(lane.definition.unit.format)
-                HStack(spacing: 5) {
-                    Circle().fill(series.color).frame(width: 7, height: 7)
-                    if let name = names(series.name) { Text(name).foregroundStyle(.secondary) }
-                    Text(value ?? "--").monospacedDigit()
+        let full = model.series.map(\.name)
+        let shown =
+            distinct && !lane.definition.isProcess ? ExplorerMetrics.distinct(full) : full
+        return ForEach(Array(model.series.enumerated()), id: \.offset) { index, series in
+            let reading = DataExplorerModel.reading(series, at: cursor.date, model: model)
+            let value = reading.value.map(lane.definition.unit.format)
+            HStack(spacing: 5) {
+                Circle().fill(series.color).frame(width: 7, height: 7)
+                if let name = names(shown[index]) { Text(name).foregroundStyle(.secondary) }
+                Text(value ?? "--").monospacedDigit()
+            }
+            .lineLimit(1).fixedSize()
+            .help(series.name)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                series.name.isEmpty ? lane.definition.title : series.name
+            )
+            .accessibilityValue(value ?? t("Unavailable"))
+        }
+    }
+}
+
+/// Moves the pinned time a sample at a time. Always beside the charts, so its
+/// keys work whatever the inspector shows.
+private struct ExplorerTimeSteps: View {
+    let explorer: DataExplorerModel
+    @ObservedObject var cursor: ExplorerCursor
+
+    var body: some View {
+        HStack(spacing: 8) {
+            step("Previous sample", icon: "backward.end", key: ("[", .command, "⌘[")) {
+                explorer.stepCursor(-1)
+            }
+            step("Next sample", icon: "forward.end", key: ("]", .command, "⌘]")) {
+                explorer.stepCursor(1)
+            }
+            if cursor.pinned {
+                step("Unpin time", icon: "pin.slash", key: (.escape, [], "esc")) {
+                    explorer.unpinTime()
                 }
-                .lineLimit(1).fixedSize()
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(
-                    series.name.isEmpty ? lane.definition.title : series.name
-                )
-                .accessibilityValue(value ?? t("Unavailable"))
+                .foregroundStyle(Color.accentColor)
             }
         }
+    }
+
+    private func step(
+        _ title: LocalizedStringKey, icon: String, key: (KeyEquivalent, EventModifiers, String),
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) { Image(systemName: icon).frame(width: 18, height: 18) }
+            .buttonStyle(.plain)
+            .keyboardShortcut(key.0, modifiers: key.1)
+            .help(Text(title) + Text(verbatim: "  \(key.2)")).accessibilityLabel(title)
     }
 }
 
@@ -1116,16 +1258,6 @@ private struct ExplorerCursorValues<Cause: View>: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(cursor.pinned ? Color.accentColor : .primary)
                 Spacer()
-                step("Previous sample", icon: "backward.end", key: ("[", .command, "⌘[")) {
-                    explorer.stepCursor(-1)
-                }
-                step("Next sample", icon: "forward.end", key: ("]", .command, "⌘]")) {
-                    explorer.stepCursor(1)
-                }
-                step("Unpin time", icon: "pin.slash", key: (.escape, [], "esc")) {
-                    explorer.unpinTime()
-                }
-                .disabled(!cursor.pinned)
             }
             Text(
                 cursor.date ?? newest ?? explorer.domain.upperBound,
@@ -1157,16 +1289,6 @@ private struct ExplorerCursorValues<Cause: View>: View {
     private var newest: Date? {
         lanes.flatMap { $0.feed.model.series.compactMap(\.column.times.last) }.max()
             .map(Date.init(timeIntervalSinceReferenceDate:))
-    }
-
-    private func step(
-        _ title: LocalizedStringKey, icon: String, key: (KeyEquivalent, EventModifiers, String),
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) { Image(systemName: icon).frame(width: 18, height: 18) }
-            .buttonStyle(.plain)
-            .keyboardShortcut(key.0, modifiers: key.1)
-            .help(Text(title) + Text(verbatim: "  \(key.2)")).accessibilityLabel(title)
     }
 
     private func row(_ lane: ExplorerLane) -> some View {
@@ -1218,6 +1340,11 @@ private struct ExplorerCursorValues<Cause: View>: View {
                             lane.definition.unit.format(high))
                     )
                     .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                } else if reading.sourceDuration == 0, let observed = reading.observedAt,
+                    (cursor.date ?? explorer.domain.upperBound).timeIntervalSince(observed) > 15
+                {
+                    Text(t("at %@", observed.formatted(.dateTime.hour().minute().second())))
+                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
             .lineLimit(1)

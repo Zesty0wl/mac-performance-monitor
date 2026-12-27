@@ -51,23 +51,31 @@ enum ExplorerUnit {
         }
     }
 
+    /// Bytes are counted in 1,024s, so their axes should divide that way too.
+    var isBinary: Bool {
+        switch self {
+        case .bytes, .rate: return true
+        default: return false
+        }
+    }
+
     func format(_ value: Double) -> String {
         guard value.isFinite else { return t("Unavailable") }
         switch self {
-        case .percent: return String(format: "%.1f%%", value)
-        case .index: return String(format: "%.1f / 100", value)
+        case .percent: return String(format: "%.1f%%", locale: .current, value)
+        case .index: return String(format: "%.1f / 100", locale: .current, value)
         case .bytes:
             return ByteFormat.string(UInt64(min(max(value, 0), Double(UInt64.max).nextDown)))
         case .rate: return ByteFormat.rate(max(value, 0))
         case .count: return value.formatted(.number.precision(.fractionLength(0...1)))
-        case .watts: return String(format: "%.2f W", value)
+        case .watts: return String(format: "%.2f W", locale: .current, value)
         // Celsius lanes are converted to the display unit when their columns
         // are built (`column(_:convert:)`), so the value is already in it.
         case .celsius: return TemperatureFormat.label(value, fractionDigits: 1)
-        case .rpm: return String(format: "%.0f rpm", value)
-        case .milliseconds: return String(format: "%.2f ms", value)
-        case .seconds: return String(format: "%.2f s", value)
-        case .joules: return String(format: "%.2f J", value)
+        case .rpm: return String(format: "%.0f rpm", locale: .current, value)
+        case .milliseconds: return String(format: "%.2f ms", locale: .current, value)
+        case .seconds: return String(format: "%.2f s", locale: .current, value)
+        case .joules: return String(format: "%.2f J", locale: .current, value)
         case .millisecondsPerSecond: return MetricUnit.millisecondsPerSecond.format(value)
         case .thermalState:
             return ThermalPressureState(rawValue: Int(value.rounded()))?.label ?? t("Unavailable")
@@ -175,8 +183,26 @@ enum ExplorerProcessRank: String, CaseIterable, Identifiable {
 
 enum ExplorerMetrics {
     static let defaultIDs: Set<String> = [
-        "cpu", "pressure", "network", "disk", "die", "process.cpu", "process.footprint",
+        "cpu", "pressure", "network", "disk", "gpu", "die", "process.cpu", "process.footprint",
     ]
+    /// Macs avoid red and green, which show whether a Mac is answering. System
+    /// pink is close enough to red to be taken for it.
+    static let macPalette: [Color] = [
+        .blue, .orange, .teal, .purple, .brown, .mint, .indigo, .gray,
+    ]
+
+    /// Mac names without what they all start with: "mac-studio-01" and
+    /// "mac-studio-02" become "01" and "02". Cut only at a word's end, and
+    /// only when every name keeps something.
+    static func distinct(_ names: [String]) -> [String] {
+        guard names.count > 1, let first = names.first else { return names }
+        let shared = names.dropFirst().reduce(first) { $0.commonPrefix(with: $1) }
+        guard let cut = shared.lastIndex(where: { " -_.".contains($0) }) else { return names }
+        let length = shared.distance(from: shared.startIndex, to: cut) + 1
+        let rest = names.map { String($0.dropFirst(length)) }
+        return rest.contains("") ? names : rest
+    }
+
     static let palette: [Color] = [.blue, .green, .orange, .pink, .teal, .red, .indigo, .purple]
 
     /// Every lane the Explorer offers, in the chosen language.

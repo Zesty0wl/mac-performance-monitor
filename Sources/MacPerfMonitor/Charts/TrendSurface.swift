@@ -317,8 +317,24 @@ final class TrendSurfaceView: LiveSurfaceView {
         // timeline name or "No data yet." resolves against the shared table
         // regardless of which caller (SwiftUI or AppKit-driven) set it.
         setAccessibilityLabel(t(model.accessibilityLabel))
-        setAccessibilityValue(t(model.accessibilityValue))
         update()
+    }
+
+    /// Worked out only when VoiceOver asks, not on every redraw.
+    override func accessibilityValue() -> Any? {
+        guard let model = feed?.model else { return nil }
+        guard model.accessibilityValue.isEmpty else { return t(model.accessibilityValue) }
+        let format = model.detailFormat ?? model.yFormat
+        let (start, end) = Self.timeBounds(model)
+        return model.series.compactMap { series -> String? in
+            let values = zip(series.column.times, series.column.values)
+                .filter { $0.0 >= start && $0.0 <= end && $0.1.isFinite }
+                .map { $0.1 * series.scale }
+            guard let last = values.last, let low = values.min(), let high = values.max()
+            else { return nil }
+            let name = series.name.isEmpty ? "" : series.name + ": "
+            return name + t("%1$@, from %2$@ to %3$@", format(last), format(low), format(high))
+        }.joined(separator: ". ")
     }
 
     // MARK: Layers and geometry
@@ -534,7 +550,8 @@ final class TrendSurfaceView: LiveSurfaceView {
 
     /// Place the live-edge dot on the first series' newest raw sample.
     private func updateMarker(_ model: TrendModel, domain: ClosedRange<Double>) {
-        if model.discrete {
+        // One dot cannot stand for several lines.
+        if model.discrete || model.series.count > 1 {
             markerLayer.isHidden = true
             return
         }

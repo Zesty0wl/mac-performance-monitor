@@ -23,12 +23,21 @@ Notable changes to Mac Performance Monitor. This project follows
 
 ### Changed
 
+- **Explorer shows more and says more.** Every chart has its newest value, or its
+  value at the pointer, beside the title. The inspector lists them all, and after
+  a click on a chart, the processes that were busiest at that moment, ready to
+  chart. More charts fit on screen, live charts follow the app's refresh rate,
+  and the main actions have keyboard shortcuts. [Guide](docs/explorer-design.md)
+
 - **The app no longer downloads its diagnostic checks and process glossary.**
   It fetched both from GitHub at every launch, and the checks again for each
   deep dive, even with automatic update checks turned off. Both now come only
   with the app, with the same content as before. Reported by @yuhan0 in #203.
 
 ### Fixed
+
+- **Explorer draws a new Mac's history in full.** A Mac that had not been
+  recording for the whole visible window was drawn from its coarser averages.
 
 - **Long app names on the Energy tab can be read in full.** The Energy flow
   diagram gives names more room as the window widens, and pointing at a name

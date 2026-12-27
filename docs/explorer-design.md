@@ -1,8 +1,9 @@
 # Investigate This Mac
 
 Explorer replaces the Analytics start screen. It shows live and past data from
-this Mac. Use its charts to find a change. Then compare processes and sensors
-around it.
+this Mac, or from a Mac you have paired with (see
+[Remote monitoring](remote-monitoring.md)). Use its charts to find a change.
+Then compare processes and sensors around it.
 
 Use this guide to investigate a slowdown, a spike, or a process that has exited.
 Explorer shows what the app recorded. It does not fill in missing data or prove
@@ -15,7 +16,8 @@ and charts selected. Captured alert values appear in the inspector even when
 full history was off. See [Adaptive alerts](adaptive-alerts.md).
 
 1. Open **Explorer**. The overview shows machine activity before you select a
-   process. The live window follows new records.
+   process. The live window follows new readings at the app's refresh rate, and
+   every chart shows its newest value beside its title.
 2. Choose a span, or use **Go to time** to enter a date, time, and second.
    Earlier and Later move the window. Zoom keeps the cursor as its anchor.
    Hold Command and scroll up over a chart to zoom in, or down to zoom out.
@@ -23,10 +25,14 @@ full history was off. See [Adaptive alerts](adaptive-alerts.md).
    without Command moves the page.
 3. Hover over a chart to move the shared cursor. Click to pin the time and
    stop the window moving. Sampling and recording continue in the background.
-4. In **Values**, read the observation time, value, known bounds, and source
-   interval. Expand **Recorded machine row** for every field in that stored row.
-5. In the inspector's **Processes** tab, see the latest eligible observations
-   at or before the pinned time, ranked by CPU. Add a process to compare it.
+4. In **Values**, read every chart's value at that time. After a click, the
+   busiest processes at that moment are listed under the time, by the measure
+   the chosen chart is about: memory for a memory chart, GPU for a GPU chart.
+   Click one to chart it. Disk charts list processes by CPU, because disk rates
+   are not recorded for each process. Expand **Recorded machine row** for every
+   field in that stored row.
+5. In the inspector's **Processes** tab, see all the observations at or before
+   the pinned time, and choose how to order them.
 6. Use **Metrics** to add related charts. Use the sidebar's **Processes** tab
    to search names and PIDs, including processes that have exited.
 7. Expand one chart for a closer view, or switch between a grid and a list.
@@ -35,6 +41,24 @@ full history was off. See [Adaptive alerts](adaptive-alerts.md).
 Previous and Next move to loaded observation times. At the edge, they request
 another window. The sidebar and inspector scroll independently from the charts.
 On compact windows, the inspector sits below the charts instead of beside them.
+
+| Shortcut | Does |
+|---|---|
+| Option-Command-L | Pause or resume live |
+| Option-Command-Left, Right | Earlier, later |
+| Command-Equals, Command-Minus | Zoom in, zoom out |
+| Command-[, Command-] | Previous, next sample |
+| Escape | Unpin the time |
+| Command-R | Refresh |
+| Option-Command-I | Show or hide the inspector |
+
+## Compare Macs
+
+With **Compare** on, each chart draws one line for each ticked Mac. The
+inspector shows each Mac's average over the visible time as bars. With three or
+more Macs, one that stands well apart from the others is marked. This applies to
+percentages, the pressure index and temperatures only: watts and bytes depend on
+the size of the Mac.
 
 ## Choose the evidence
 
@@ -93,16 +117,17 @@ sampling loop, schema migration, or historical hardware capture.
 
 Old data may have only minute or hour intervals. Broad windows use coarser
 history to bound the read size, then include available finer rows at the live
-edge without counting the same interval twice. Zoom cannot recover discarded
-raw data. A window narrower than its source interval expands to show that
+edge without counting the same interval twice. A Mac that
+started recording inside the window is read at the finest resolution it has.
+Zoom cannot recover discarded raw data. A window narrower than its source interval expands to show that
 interval. Stored intervals retain their original width after settings change.
 
 The inspector never substitutes a future raw sample. It shows the last fresh
 observation before the cursor, or a stored interval that covers the cursor.
 Its timestamp can differ from the selected time. An interval value describes
 the whole source interval, not an exact reading at every second within it.
-The process list shows at most 200 eligible observations; search can find other
-recorded process identities in the visible window.
+The process list keeps the top 60 by each of CPU, memory, GPU, network and
+energy; search can find other recorded process identities in the visible window.
 
 The **Hardware** inspector is explicitly current, not historical. It searches
 the same on-demand inventory as the Hardware tab. Individual devices and sensor

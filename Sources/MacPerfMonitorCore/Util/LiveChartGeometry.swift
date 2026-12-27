@@ -92,8 +92,11 @@ public enum LiveChartGeometry {
     /// noise under a spike is not blown up into a mountain range. Fewer than
     /// twenty positive samples are too few to call any of them an outlier.
     public static func outlierCeiling(
-        peaks: [Double], headroom: Double = 1.1, minimum: Double = 1
+        peaks: [Double], headroom: Double = 1.1, minimum: Double = 1, binary: Bool = false
     ) -> OutlierFit {
+        let niceCeiling = { (value: Double) in
+            binary ? Self.binaryNiceCeiling(value) : Self.niceCeiling(value)
+        }
         let positive = peaks.filter { $0.isFinite && $0 > 0 }.sorted(by: >)
         let full = niceCeiling(max((positive.first ?? 0) * headroom, minimum))
         let unfitted = OutlierFit(ceiling: full, fullCeiling: full, outlierPeak: nil)

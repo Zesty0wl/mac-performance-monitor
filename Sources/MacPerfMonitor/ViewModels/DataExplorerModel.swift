@@ -27,31 +27,33 @@ struct ComparedShare: Identifiable, Equatable {
     /// GPU is more work.
     var gpuWatts: Double?
 
-    /// The Mac that stands well apart from the rest, if there is one. It needs
-    /// three Macs, since with two neither is the odd one, and a unit that
+    /// How much of the visible window the average rests on, 0 to 1.
+    var coverage = 1.0
+
+    /// Macs that stand well apart from the typical one, and by how much. It
+    /// needs three Macs, since with two neither is the odd one, and a unit that
     /// means the same on each: 20 W is much for one Mac and little for another.
-    static func odd(_ shares: [ComparedShare], unit: ExplorerUnit) -> (id: String, by: Double)? {
+    static func odd(_ shares: [ComparedShare], unit: ExplorerUnit) -> [String: Double] {
         let least: Double
         switch unit {
         case .percent, .index: least = 15
-        case .celsius: least = 12
-        default: return nil
+        case .celsius: least = TemperatureFormat.converter()(12) - TemperatureFormat.converter()(0)
+        default: return [:]
         }
         let known = shares.compactMap { share in share.average.map { (share.id, $0) } }
-        guard known.count > 2 else { return nil }
+        guard known.count > 2 else { return [:] }
         func middle(_ values: [Double]) -> Double {
             let sorted = values.sorted()
             let half = sorted.count / 2
             return sorted.count % 2 == 1 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2
         }
-        return known.compactMap { id, value -> (id: String, by: Double)? in
-            let others = known.filter { $0.0 != id }.map(\.1)
-            let centre = middle(others)
-            let spread = others.map { abs($0 - centre) }.max() ?? 0
-            let distance = value - centre
-            // Apart from the others, and further than they are from each other.
-            return abs(distance) >= max(least, spread * 3) ? (id, distance) : nil
-        }.max { abs($0.by) < abs($1.by) }
+        let typical = middle(known.map(\.1))
+        // Half the Macs are within this of the typical one. Several weak Macs
+        // do not widen it, so they cannot hide each other.
+        let usual = middle(known.map { abs($0.1 - typical) })
+        return Dictionary(
+            uniqueKeysWithValues: known.map { ($0.0, $0.1 - typical) }
+                .filter { abs($0.1) >= max(least, usual * 3) })
     }
 }
 
@@ -120,6 +122,8 @@ final class DataExplorerModel: ObservableObject {
     private var needsChartReplacement = false
     private var publishedFullScale: Set<String> = []
     private var tailInFlight = false
+    private var liveAppended = 0
+    private var sharesComputed = Date.distantPast
     /// Counts redraws, so a view of the readings knows when they are new.
     private(set) var revision = 0
     /// When each Mac's saved rows were last asked for; "" is the single Mac.
@@ -141,6 +145,7 @@ final class DataExplorerModel: ObservableObject {
         domain = now.addingTimeInterval(-duration)...now
     }
 
+    var newestReading: Date? { system.last.map { $0.date.addingTimeInterval($0.bucketDuration) } }
     var span: TimeInterval { domain.upperBound.timeIntervalSince(domain.lowerBound) }
     var hasHistory: Bool { source?.hasHistory ?? !system.isEmpty }
     var usesRecordedHistory: Bool {
@@ -249,7 +254,7 @@ final class DataExplorerModel: ObservableObject {
     }
 
     func color(forMac id: String) -> Color {
-        ExplorerMetrics.palette[comparedColors[id] ?? 0]
+        ExplorerMetrics.macPalette[comparedColors[id] ?? 0]
     }
 
     func compareSeries(_ index: Int, in laneID: String) {
@@ -347,6 +352,14 @@ final class DataExplorerModel: ObservableObject {
         _ rows: [SystemHistoryPoint], in domain: ClosedRange<Date>, gap: TimeInterval,
         value: (SystemHistoryPoint) -> Double?
     ) -> Double? {
+        weighted(rows, in: domain, gap: gap, value: value)?.average
+    }
+
+    /// The same, with how many seconds of the window it covers.
+    nonisolated private static func weighted(
+        _ rows: [SystemHistoryPoint], in domain: ClosedRange<Date>, gap: TimeInterval,
+        value: (SystemHistoryPoint) -> Double?
+    ) -> (average: Double, seconds: Double)? {
         var total = 0.0
         var weight = 0.0
         for (index, row) in rows.enumerated() {
@@ -363,7 +376,7 @@ final class DataExplorerModel: ObservableObject {
             total += reading * span
             weight += span
         }
-        return weight > 0 ? total / weight : nil
+        return weight > 0 ? (total / weight, weight) : nil
     }
 
     func investigate(_ request: AlertInvestigation) {
@@ -438,7 +451,9 @@ final class DataExplorerModel: ObservableObject {
         if reload { refresh() }
     }
 
+    /// Makes sure a chart is on screen, not behind a focused one.
     func showLane(_ id: String) {
+        focusedLaneID = nil
         guard !enabled.contains(id) else { return }
         toggleLane(id)
     }
@@ -493,6 +508,16 @@ final class DataExplorerModel: ObservableObject {
 
     func zoom(_ factor: Double, anchorFraction: Double? = nil) {
         guard factor.isFinite, factor > 0, anchorFraction?.isFinite ?? true else { return }
+        if followsLive, anchorFraction == nil, cursor.date == nil {
+            // Nothing else is being looked at, so now stays at the edge.
+            let duration = min(90 * 86_400, max(20, span * factor))
+            let now = Date()
+            domain = now.addingTimeInterval(-duration)...now
+            preferences?.set(duration, forKey: Self.spanDefaultsKey)
+            refresh()
+            search()
+            return
+        }
         followsLive = false
         let fraction = min(max(anchorFraction ?? 0.5, 0), 1)
         let anchor =
@@ -615,6 +640,7 @@ final class DataExplorerModel: ObservableObject {
     }
 
     func refresh() {
+        liveAppended = 0
         scrollZoomTask?.cancel()
         scrollZoomTask = nil
         if active, isComparing { return refreshComparison() }
@@ -742,14 +768,11 @@ final class DataExplorerModel: ObservableObject {
         let asked = Date().timeIntervalSince(tailAsked[key] ?? .distantPast) < 10
         guard missing <= interval * 2.5 || (asked && !tailIsDue(key)) else { return false }
         guard missing > 0 else { return true }
-        // Within one pixel, the newest reading replaces the one before it, so a
-        // long period does not collect a point a second.
-        if rows.count > 1, last.bucketDuration == 0,
-            last.date.timeIntervalSince(rows[rows.count - 2].date) < span / 3000
-        {
-            rows.removeLast()
-        }
         rows.append(SystemHistoryPoint(sample: sample))
+        // Every reading is kept, or a spike would show and then vanish. After
+        // hours of that, saved rows take over.
+        liveAppended += 1
+        if liveAppended > 20_000 { DispatchQueue.main.async { [weak self] in self?.refresh() } }
         return true
     }
 
@@ -906,7 +929,8 @@ final class DataExplorerModel: ObservableObject {
         let comparedSeries = comparedSeries
         if comparison.isEmpty {
             if !shares.isEmpty { shares = [:] }
-        } else {
+        } else if needsChartReplacement || Date().timeIntervalSince(sharesComputed) >= 0.9 {
+            sharesComputed = Date()
             shares = Self.shares(
                 definitions: definitions, comparison: comparison, series: comparedSeries,
                 domain: domain)
@@ -970,13 +994,17 @@ final class DataExplorerModel: ObservableObject {
             if case .celsius = definition.unit { convert = TemperatureFormat.converter() }
             result[definition.id] = comparison.map { mac in
                 let gap = ChartGap.threshold(expectedSpacing: max(5, mac.interval))
+                let known = weighted(mac.rows, in: domain, gap: gap, value: field.value)
                 return ComparedShare(
                     id: mac.id, name: mac.name, chip: mac.chip,
-                    average: average(mac.rows, in: domain, gap: gap, value: field.value)
-                        .map(convert),
+                    average: known.map { convert($0.average) },
                     gpuWatts: definition.id == "gpu"
                         ? average(mac.rows, in: domain, gap: gap, value: { $0.gpuPowerWatts })
-                        : nil)
+                        : nil,
+                    coverage: min(
+                        1,
+                        (known?.seconds ?? 0)
+                            / max(1, domain.upperBound.timeIntervalSince(domain.lowerBound))))
             }
         }
         return result
@@ -1054,14 +1082,19 @@ final class DataExplorerModel: ObservableObject {
                     Array($0.column.values) + Array($0.column.highs ?? [])
                 }.filter(\.isFinite)
                 if let minimum = values.min(), let maximum = values.max() {
-                    model.yDomain = ChartDomain.fitted(
-                        min: minimum, max: maximum, minimumSpan: 30, padding: 5, floor: 0)
+                    model.yDomain = roundTemperatures(
+                        ChartDomain.fitted(
+                            min: minimum, max: maximum, minimumSpan: 30, padding: 5, floor: 0))
                 } else {
                     model.yDomain = TemperatureFormat.display(20)...TemperatureFormat.display(100)
                 }
             }
             if model.yDomain == nil {
-                let fit = LiveChartGeometry.outlierCeiling(peaks: samplePeaks(model.series))
+                let fit = LiveChartGeometry.outlierCeiling(
+                    peaks: samplePeaks(model.series),
+                    // An idle disk's axis would otherwise read 0, 0, 1, 1, 1 B/s.
+                    minimum: definition.unit.isBinary ? 1024 : 1,
+                    binary: definition.unit.isBinary)
                 model.outlierPeak = fit.outlierPeak
                 model.yDomain =
                     0...(fullScale.contains(definition.id) ? fit.fullCeiling : fit.ceiling)
@@ -1069,6 +1102,15 @@ final class DataExplorerModel: ObservableObject {
             result.append((definition, model))
         }
         return result
+    }
+
+    /// Widened so that each quarter of the axis is a multiple of five degrees.
+    nonisolated static func roundTemperatures(_ domain: ClosedRange<Double>) -> ClosedRange<Double>
+    {
+        let low = (domain.lowerBound / 10).rounded(.down) * 10
+        var high = (domain.upperBound / 10).rounded(.up) * 10
+        if Int(high - low) % 20 != 0 { high += 10 }
+        return low...high
     }
 
     /// Each sample's highest scaled value across a lane's series: its band top

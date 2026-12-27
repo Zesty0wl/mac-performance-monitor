@@ -6,7 +6,8 @@ import SwiftUI
 /// Click one to see it, or compare several.
 struct ExplorerMacsSection: View {
     @EnvironmentObject private var remote: RemoteMonitoring
-    @ObservedObject var explorer: DataExplorerModel
+    /// Only for its colours, so new readings do not redraw this.
+    let explorer: DataExplorerModel
     let investigate: (RemoteMac, MacPerfMonitorCore.Alert) -> Void
     @State private var isAdding = false
 
@@ -90,7 +91,8 @@ enum ExplorerMacs {
 private struct RemoteMacRow: View {
     @EnvironmentObject private var remote: RemoteMonitoring
     @ObservedObject var mac: RemoteMac
-    @ObservedObject var explorer: DataExplorerModel
+    /// Only for its colours, so new readings do not redraw this.
+    let explorer: DataExplorerModel
     let investigate: (MacPerfMonitorCore.Alert) -> Void
     @State private var confirmsRemoval = false
 
@@ -176,7 +178,12 @@ private struct MacRow<Trailing: View>: View {
                     Text(name).font(.callout.weight(isChosen ? .semibold : .regular))
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
-                    Circle().fill(dot).frame(width: 7, height: 7)
+                    // A shape as well as a colour.
+                    if dot == .red {
+                        Image(systemName: "wifi.slash").font(.caption2).foregroundStyle(.red)
+                    } else {
+                        Circle().fill(dot).frame(width: 7, height: 7)
+                    }
                 }
                 .contentShape(Rectangle())
             }
@@ -210,15 +217,43 @@ struct ExplorerMacLabel: View {
     }
 }
 
+/// Whether the charts are moving. A Mac that has stopped answering is not live,
+/// whatever was asked for.
+struct ExplorerFollowState: View {
+    @ObservedObject var mac: RemoteMac
+    let followsLive: Bool
+    let newest: Date?
+
+    var body: some View {
+        if case .offline(let reason) = mac.state {
+            Label(
+                newest.map {
+                    t(
+                        "Offline, last reading %@",
+                        $0.formatted(.dateTime.hour().minute().second()))
+                } ?? t("Offline"), systemImage: "wifi.slash"
+            )
+            .foregroundStyle(.orange).help(reason)
+        } else {
+            ExplorerFollowLabel(followsLive: followsLive)
+        }
+    }
+}
+
+struct ExplorerFollowLabel: View {
+    let followsLive: Bool
+    var body: some View {
+        Circle().fill(followsLive ? .green : .secondary).frame(width: 6, height: 6)
+        Text(followsLive ? t("Following live") : t("Fixed time window"))
+    }
+}
+
 /// What somebody should know about a remote Mac's readings before trusting
 /// them, in the status bar.
 struct ExplorerMacNotes: View {
     @ObservedObject var mac: RemoteMac
 
     var body: some View {
-        if case .offline(let reason) = mac.state {
-            Label("Offline", systemImage: "wifi.slash").foregroundStyle(.orange).help(reason)
-        }
         if abs(mac.clockOffset) >= 1 {
             Label(
                 t("Clock differs by %@", TrendStatistics.duration(abs(mac.clockOffset))),
@@ -237,11 +272,18 @@ struct ExplorerMacNotes: View {
 /// out without reading the numbers.
 struct ExplorerBalanceList: View {
     @ObservedObject var explorer: DataExplorerModel
+    /// Shows one Mac alone, at the time and chart being looked at.
+    let open: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Average for each Mac").font(.subheadline.weight(.semibold))
-            ForEach(explorer.lanes) { lane in
+            // The chart being looked at first, so its balance is never below the
+            // others.
+            ForEach(
+                explorer.lanes.filter { $0.id == explorer.selectedLaneID }
+                    + explorer.lanes.filter { $0.id != explorer.selectedLaneID }
+            ) { lane in
                 if let shares = explorer.shares[lane.id] { section(lane, shares) }
             }
             if explorer.lanes.contains(where: { $0.id == "gpu" }) {
@@ -272,7 +314,7 @@ struct ExplorerBalanceList: View {
                 }
             }
             ForEach(shares) { share in
-                row(share, full: full, unit: unit, away: odd?.id == share.id ? odd?.by : nil)
+                row(share, full: full, unit: unit, away: odd[share.id])
             }
         }
     }
@@ -281,40 +323,56 @@ struct ExplorerBalanceList: View {
         _ share: ComparedShare, full: Double, unit: ExplorerUnit, away: Double?
     ) -> some View {
         let color = explorer.color(forMac: share.id)
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Circle().fill(color).frame(width: 7, height: 7)
-                Text(share.name).lineLimit(1)
-                Spacer(minLength: 6)
-                if let watts = share.gpuWatts {
-                    Text(ExplorerUnit.watts.format(watts)).foregroundStyle(.secondary)
-                }
-                Text(share.average.map(unit.format) ?? t("No data")).fontWeight(.medium)
-            }
-            .font(.callout.monospacedDigit())
-            Capsule().fill(.quaternary).frame(height: 5)
-                .overlay(alignment: .leading) {
-                    GeometryReader { geometry in
-                        let part = full > 0 ? min(1, max(0, (share.average ?? 0) / full)) : 0
-                        Capsule().fill(color).frame(width: geometry.size.width * part)
+        return Button {
+            open(share.id)
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Circle().fill(color).frame(width: 7, height: 7)
+                    Text(share.name).lineLimit(1)
+                    Spacer(minLength: 6)
+                    if let watts = share.gpuWatts {
+                        Text(ExplorerUnit.watts.format(watts)).foregroundStyle(.secondary)
                     }
+                    Text(share.average.map(unit.format) ?? t("No data")).fontWeight(.medium)
                 }
-                .accessibilityHidden(true)
-            if let away {
-                Label(
-                    away < 0
-                        ? t("%@ below the others", spread(-away, unit: unit))
-                        : t("%@ above the others", spread(away, unit: unit)),
-                    systemImage: "exclamationmark.triangle.fill"
-                )
-                .font(.caption).foregroundStyle(.orange)
+                .font(.callout.monospacedDigit())
+                Capsule().fill(.quaternary).frame(height: 5)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { geometry in
+                            let part = full > 0 ? min(1, max(0, (share.average ?? 0) / full)) : 0
+                            Capsule().fill(color).frame(width: geometry.size.width * part)
+                        }
+                    }
+                    .accessibilityHidden(true)
+                if let away {
+                    Label(
+                        away < 0
+                            ? t("%@ below most", spread(-away, unit: unit))
+                            : t("%@ above most", spread(away, unit: unit)),
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .font(.caption).foregroundStyle(.orange)
+                }
+                if let problem = explorer.comparisonProblems[share.id] {
+                    Text(problem).font(.caption2).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if share.average != nil, share.coverage < 0.9 {
+                    Text(
+                        t(
+                            "Covers %@ of the visible time",
+                            share.coverage.formatted(.percent.precision(.fractionLength(0))))
+                    )
+                    .font(.caption2).foregroundStyle(.secondary)
+                }
             }
-            if let problem = explorer.comparisonProblems[share.id] {
-                Text(problem).font(.caption2).foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            .contentShape(Rectangle())
         }
-        .help(share.chip)
+        .buttonStyle(.plain)
+        .help(
+            [share.chip, t("Click to look at this Mac alone")].filter { !$0.isEmpty }.joined(
+                separator: "\n")
+        )
         .accessibilityElement(children: .combine)
     }
 

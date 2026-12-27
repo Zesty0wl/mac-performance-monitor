@@ -63,9 +63,26 @@ extension SampleStore {
     public func explorerObservations(
         at date: Date, freshness: TimeInterval
     ) throws -> [ExplorerProcessObservation] {
+        let tier = try finestGranularityCovering(from: date, to: date)
+        var moment = date
+        if tier == .raw {
+            // A scan says what happened since the one before it, so the scan
+            // that explains this moment is the next one, if it was made soon.
+            moment = try databasePool.read { db in
+                try Double.fetchOne(
+                    db,
+                    sql: """
+                        SELECT MIN(timestamp) FROM process_samples
+                        WHERE timestamp >= ? AND timestamp <= ?
+                        """,
+                    arguments: [
+                        date.timeIntervalSince1970, date.timeIntervalSince1970 + freshness,
+                    ]
+                ).map(Date.init(timeIntervalSince1970:)) ?? date
+            }
+        }
         let rows = try explorerProcessesAt(
-            date, granularity: finestGranularityCovering(from: date, to: date),
-            rawFreshness: freshness, limit: 1000)
+            moment, granularity: tier, rawFreshness: freshness, limit: 1000)
         return Self.busiest(rows)
     }
 
