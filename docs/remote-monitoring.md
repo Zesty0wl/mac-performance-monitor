@@ -27,7 +27,7 @@ MPM="/Applications/Mac Performance Monitor.app/Contents/MacOS/mpm"
 "$MPM" share on       # or: share on --allow 192.168.1.0/24
 "$MPM" share pair     # prints a code
 "$MPM" share status   # addresses, viewers, who is connected
-"$MPM" share remove "Office MacBook"
+"$MPM" share remove "Office MacBook"   # or the key in brackets from status
 "$MPM" share off
 ```
 
@@ -40,9 +40,11 @@ The app must be running. `mpm` passes the request to it.
 - **Several Macs.** Choose **Compare** and tick up to eight. Each chart draws one
   line for each Mac. Processes belong to one Mac, so only machine charts are
   compared.
-- **GPU balance** lists each Mac's average GPU use and power for the visible time,
-  and the gap between the highest and lowest. GPU use is a share of that Mac's own
-  GPU, so the same figure on a larger GPU is more work.
+- **Average for each Mac** lists every chart's average for the visible time, and the
+  gap between the highest and lowest. With three or more Macs, it points out any
+  that stand well apart from most. GPU use is a share of that Mac's own GPU, so the
+  same figure on a larger GPU is more work. Click a Mac to see it alone at the same
+  time.
 - **Warnings** appear beside the Mac's name. To be told about them, and when a Mac
   goes offline, turn on **Notifications** for that Mac in Settings > Sharing.
 
@@ -61,8 +63,15 @@ needs and does not save it.
 - Local network only. Internet addresses are always refused.
 - Only allowed addresses can connect, and only paired Macs are answered.
 - Connections use TLS 1.3, and each Mac checks the other's certificate.
-- The menu bar panel shows who is viewing. Each new pairing sends a notification.
+- The menu bar panel shows who is viewing. Each new pairing sends a notification,
+  and stays marked **New** in Settings > Sharing until you have seen it.
+- How often an address may connect and a viewer may ask is limited, and each viewer
+  reads history one request at a time, so a viewer cannot slow the shared Mac down.
 - The helper that runs as root contains none of this code.
+
+A VPN counts as local if its addresses fall inside a range you allowed. The app never
+suggests VPN networks, so check any range you add yourself. A device on it still has
+to be paired.
 
 Any program running under your account on the shared Mac could use `mpm share`, as
 it could already read the history file. Check **Paired Viewers** if you get a
