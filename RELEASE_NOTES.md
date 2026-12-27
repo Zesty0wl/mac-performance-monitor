@@ -3,7 +3,9 @@
 Build 318, 27 December 2026. For Apple silicon Macs running macOS 15 or later.
 This update includes changes since 2.9.0, build 317.
 
-[Download the installer](https://github.com/Zesty0wl/mac-performance-monitor/releases/download/v2.10.0.318/MacPerformanceMonitor.pkg)
+[Download the signed installer](https://github.com/Zesty0wl/mac-performance-monitor/releases/download/v2.10.0.318/MacPerformanceMonitor.pkg).
+Existing installs can use **Check for Updates** through Sparkle. Homebrew uses
+the same installer; its cask update may arrive after this release.
 
 ## See Your Other Macs in Explorer
 
