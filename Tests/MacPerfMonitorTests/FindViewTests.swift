@@ -56,7 +56,23 @@ final class FindViewTests: XCTestCase {
         XCTAssertTrue(mine.isMapped)
     }
 
+    /// A quiet Mac has fewer files open than the limit, so the test runner
+    /// holds enough of its own.
     func testABroadTermStopsAtTheLimitAndSaysSo() async throws {
+        let needed = FindModel.matchLimit + 1
+        var saved = rlimit()
+        XCTAssertEqual(getrlimit(RLIMIT_NOFILE, &saved), 0)
+        var raised = saved
+        raised.rlim_cur = max(saved.rlim_cur, rlim_t(needed + 1000))
+        XCTAssertEqual(setrlimit(RLIMIT_NOFILE, &raised), 0)
+        let file = open("/bin/ls", O_RDONLY)
+        let copies = (0..<needed).map { _ in dup(file) }
+        defer {
+            for descriptor in copies + [file] where descriptor >= 0 { close(descriptor) }
+            setrlimit(RLIMIT_NOFILE, &saved)
+        }
+        XCTAssertFalse(copies.contains(-1))
+
         let model = FindModel()
         model.search("/", helper: HelperManager())
         let summary = try await waitUntilFinished(model)
