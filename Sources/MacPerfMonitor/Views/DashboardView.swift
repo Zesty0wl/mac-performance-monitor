@@ -190,10 +190,12 @@ struct DashboardView: View {
         ) {
             headerStat(nil, timeline.pressureFeedText, .labelColor, width: 70)
         } content: {
-            LiveTrendChart(feed: timeline.pressureFeed, scrubbable: true)
-                .frame(height: 120)
-                .chartReloading(awaitingData)
-            DashboardStatisticsNote(timeline: timeline, feed: timeline.pressureFeed)
+            VStack(alignment: .leading, spacing: 0) {
+                LiveTrendChart(feed: timeline.pressureFeed, scrubbable: true)
+                    .frame(height: 120)
+                    .chartReloading(awaitingData)
+                DashboardStatisticsNote(timeline: timeline, feed: timeline.pressureFeed)
+            }
             DashboardHistoryNote(timeline: timeline, hasHistory: model?.hasHistory ?? false)
         }
     }
@@ -232,18 +234,22 @@ struct DashboardView: View {
 
     @ViewBuilder
     private func chart(_ feed: TrendFeed) -> some View {
-        LiveTrendChart(feed: feed, scrubbable: true)
-            .frame(height: 140)
-            .chartReloading(awaitingData)
-        DashboardStatisticsNote(timeline: timeline, feed: feed)
+        VStack(alignment: .leading, spacing: 0) {
+            LiveTrendChart(feed: feed, scrubbable: true)
+                .frame(height: 140)
+                .chartReloading(awaitingData)
+            DashboardStatisticsNote(timeline: timeline, feed: feed)
+        }
     }
 
     /// A live figure in a panel's title row, so the chart below keeps the space.
     private func headerStat(
-        _ label: LocalizedStringKey?, _ feed: TextFeed, _ tint: NSColor, width: CGFloat = 40
+        _ label: LocalizedStringKey?, _ feed: TextFeed, _ tint: NSColor, width: CGFloat = 52
     ) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            if let label { Text(label).font(.caption).foregroundStyle(.secondary) }
+            if let label {
+                Text(label).font(.caption).foregroundStyle(.secondary).fixedSize()
+            }
             LiveText(
                 feed: feed, font: .monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
                 color: tint, alignment: .right
@@ -323,8 +329,7 @@ struct DashboardView: View {
             .frame(width: 74)
         }
         .help(label)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(label)
+        .modifier(SpokenText(label: label, feed: feed))
     }
 
     private var appsPanel: some View {
@@ -332,20 +337,28 @@ struct DashboardView: View {
             appMetric == .disk ? .topDisk : .topCPU, title: "What's using this Mac",
             info:
                 "Now adds up every process working for an app. CPU is a percent of one core, so busy apps can exceed 100%. A range lists single processes by their recorded average. Click one to open it in Processes.",
-            detail: openApps
+            detailEnabled: !listsRange || rangeRanking != nil,
+            detailLabel: listsRange ? t("Show the top processes") : t("Show all processes"),
+            opensSnapshot: listsRange, detail: openApps
         ) {
         } content: {
             DashboardAppsList(
                 now: now, range: range,
-                recorded: ranking.flatMap {
-                    $0.range == range && $0.metric == appMetric ? $0.rows : nil
-                }, metric: $appMetric, showsRange: $appsOverRange, open: openProcess)
+                recorded: rangeRanking, metric: $appMetric, showsRange: $appsOverRange,
+                open: openProcess)
         }
+    }
+
+    /// Whether the panel's longer list is the range's top twenty.
+    private var listsRange: Bool { appsOverRange && (appMetric == .cpu || appMetric == .disk) }
+
+    private var rangeRanking: [ProcessConsumer]? {
+        ranking.flatMap { $0.range == range && $0.metric == appMetric ? $0.rows : nil }
     }
 
     /// The longer list: the range's top twenty, or every process there is.
     private func openApps() {
-        if appsOverRange, appMetric == .cpu || appMetric == .disk {
+        if listsRange {
             showDetail(appMetric == .cpu ? .topCPU : .topDisk)
         } else {
             appState.requestedMainTab = .processes
@@ -364,10 +377,12 @@ struct DashboardView: View {
             detail: { showDetail(.thermals) }
         ) {
         } content: {
-            LiveTrendChart(feed: timeline.thermalFeed, scrubbable: true)
-                .frame(height: 110)
-                .chartReloading(awaitingData)
-            DashboardStatisticsNote(timeline: timeline, feed: timeline.thermalFeed)
+            VStack(alignment: .leading, spacing: 0) {
+                LiveTrendChart(feed: timeline.thermalFeed, scrubbable: true)
+                    .frame(height: 110)
+                    .chartReloading(awaitingData)
+                DashboardStatisticsNote(timeline: timeline, feed: timeline.thermalFeed)
+            }
             HStack(alignment: .top, spacing: 12) {
                 liveStat(
                     "Live CPU", timeline.cpuTemperatureFeed, NSColor(ThermalStyle.cpu), width: 112)
@@ -544,7 +559,7 @@ struct DashboardView: View {
                 pts, span: requested.seconds, storedSpacing: Self.storedSpacing(requested),
                 live: model.liveSystem, cpu: model.smoothedCPU, liveCPU: model.liveCPU,
                 totalRAM: model.liveSystem?.totalRAM ?? model.latest?.system.totalRAM ?? 0)
-            self.now.seed(pts)
+            self.now.seed(pts, limits: AlertSettings().config)
             self.refreshNow(force: true)
             self.loadedRange = requested
         }
@@ -925,14 +940,6 @@ private final class DashboardTimelineStore: ObservableObject {
     }
 
     private func partReadings() -> [DashboardCards.Reading] {
-        func rates(_ column: LiveColumn) -> Double {
-            column.values.lazy.filter(\.isFinite).max() ?? 0
-        }
-        // The combined strips share the charts' ceilings, unless both directions
-        // together go past them.
-        let network = rates(
-            DashboardCards.sum(window, [.networkInBytesPerSec, .networkOutBytesPerSec]))
-        let disk = rates(DashboardCards.sum(window, [.diskReadBytesPerSec, .diskWriteBytesPerSec]))
         return DashboardCards.readings(
             system: latestSystem, cpu: latestCPU, networkRates: latestNetwork,
             diskRates: latestDisk, window: window,
@@ -940,10 +947,8 @@ private final class DashboardTimelineStore: ObservableObject {
                 ?? LiveColumn(times: [], values: []),
             scale: .init(
                 memory: 0...max(1, Double(totalRAM)),
-                network:
-                    0...max(
-                        networkYDomain.upperBound, LiveChartGeometry.binaryNiceCeiling(network)),
-                disk: 0...max(diskYDomain.upperBound, LiveChartGeometry.binaryNiceCeiling(disk)),
+                networkCeiling: networkYDomain.upperBound,
+                diskCeiling: diskYDomain.upperBound,
                 temperature: thermalFeed.model.yDomain ?? 20...100))
     }
 
@@ -955,11 +960,12 @@ private final class DashboardTimelineStore: ObservableObject {
         diskRates: (readBytesPerSec: Double, writeBytesPerSec: Double)?, disk: DiskSample?
     ) {
         cpuTotalFeed.publish(
-            cpu.map { percent($0.totalUsage) } ?? t("Unavailable"), color: NSColor(cpuLevel.color))
+            cpu.map { percent($0.totalUsage) } ?? "--", color: NSColor(cpuLevel.color))
         cpuPerformanceFeed.publish(cpu.map { percent($0.performanceUsage) } ?? t("Unavailable"))
         cpuEfficiencyFeed.publish(cpu.map { percent($0.efficiencyUsage) } ?? t("Unavailable"))
         loadAverageFeed.publish(
-            cpu.map { String(format: "%.2f", $0.loadAverage1) } ?? t("Unavailable"))
+            cpu.map { String(format: $0.loadAverage1 < 100 ? "%.2f" : "%.0f", $0.loadAverage1) }
+                ?? "--")
         // The bars show the sample as measured; the percentages around them
         // stay smoothed, because a jittering number is unreadable and a still
         // core grid is uninformative.
@@ -977,7 +983,7 @@ private final class DashboardTimelineStore: ObservableObject {
                 "\(Int((disk.readOperationsPerSec + disk.writeOperationsPerSec).rounded()))")
         }
         gpuUseFeed.publish(
-            latestSystem?.gpuUtilization.map { percent($0 / 100) } ?? t("Unavailable"))
+            latestSystem?.gpuUtilization.map { percent($0 / 100) } ?? "--")
         gpuPowerFeed.publish(
             latestSystem?.gpuPowerWatts.map { String(format: "%.1f W", $0) } ?? "")
         pressureFeedText.publish(
@@ -1074,7 +1080,7 @@ private final class DashboardTimelineStore: ObservableObject {
     ) -> TrendModel {
         let column = LiveColumn(
             window, .gpuUtilizationRecorded, peak: .gpuUtilizationRecordedPeak,
-            minimum: .gpuUtilizationRecordedMinimum)
+            minimum: .gpuUtilizationRecordedMinimum, count: .gpuUtilizationRecordedCount)
         var model = TrendModel()
         model.series = [
             TrendSurfaceSeries(column: column, color: .teal, name: t("GPU utilization"))
@@ -1197,6 +1203,28 @@ private final class DashboardTimelineStore: ObservableObject {
 /// Captions describe the binning and available statistics, not a live numeric
 /// readout. Freeze their model until the next range load so feed publications
 /// cannot trigger SwiftUI layout or silently change the legend's interval.
+/// A label with its feed's current figure for VoiceOver, which SwiftUI does not
+/// see change. It follows the feed only while VoiceOver is on.
+private struct SpokenText: ViewModifier {
+    let label: LocalizedStringKey
+    let feed: TextFeed
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var live: String?
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityValue(live ?? feed.text)
+            .task(id: voiceOver) {
+                while voiceOver, !Task.isCancelled {
+                    if live != feed.text { live = feed.text }
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+    }
+}
+
 private struct DashboardStatisticsNote: View {
     @ObservedObject var timeline: DashboardTimelineStore
     let feed: TrendFeed
@@ -1210,12 +1238,10 @@ private struct DashboardStatisticsNote: View {
 
     var body: some View {
         let caption = TrendStatisticsCaption(model: frozenModel, showsLegend: false)
-        // Without a limit to state it takes no room, not even the panel's spacing.
+        // With no limit to state it takes no room.
         ZStack {
             if !caption.isEmpty { caption.padding(.top, 10) }
         }
-        .padding(.bottom, caption.isEmpty ? -10 : 0)
-        .padding(.top, caption.isEmpty ? 0 : -10)
         .onAppear { frozenModel = feed.model }
         .onChange(of: timeline.rangeVersion) { _, _ in frozenModel = feed.model }
     }
@@ -1342,6 +1368,8 @@ private struct DashboardPanel<Accessory: View, Content: View>: View {
     let info: LocalizedStringKey
     let detailEnabled: Bool
     let explore: (() -> Void)?
+    let detailLabel: String
+    let opensSnapshot: Bool
     let detail: () -> Void
     let accessory: Accessory
     let content: Content
@@ -1349,13 +1377,16 @@ private struct DashboardPanel<Accessory: View, Content: View>: View {
 
     init(
         _ kind: DashboardDetailKind, title: String? = nil, info: LocalizedStringKey,
-        detailEnabled: Bool = true, explore: (() -> Void)? = nil, detail: @escaping () -> Void,
+        detailEnabled: Bool = true, detailLabel: String? = nil, opensSnapshot: Bool = true,
+        explore: (() -> Void)? = nil, detail: @escaping () -> Void,
         @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content
     ) {
         self.kind = kind
         self.title = title.map { t($0) } ?? kind.title
         self.info = info
         self.detailEnabled = detailEnabled
+        self.detailLabel = detailLabel ?? t("Show %@ details", self.title)
+        self.opensSnapshot = opensSnapshot
         self.explore = explore
         self.detail = detail
         self.accessory = accessory()
@@ -1377,8 +1408,8 @@ private struct DashboardPanel<Accessory: View, Content: View>: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!detailEnabled)
-                .help(t("Show %@ details", title))
-                .accessibilityLabel(t("Show %@ details", title))
+                .help(detailLabel)
+                .accessibilityLabel(detailLabel)
                 .accessibilityIdentifier("dashboard.detail.\(kind.rawValue).title")
                 Button {
                     showsInfo = true
@@ -1419,9 +1450,12 @@ private struct DashboardPanel<Accessory: View, Content: View>: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!detailEnabled)
-                .help(t("Show %@ details", title))
-                .accessibilityLabel(t("Show %@ details", title))
-                .accessibilityHint("Opens a snapshot with a larger view, data, and explanations.")
+                .help(detailLabel)
+                .accessibilityLabel(detailLabel)
+                .accessibilityHint(
+                    opensSnapshot
+                        ? "Opens a snapshot with a larger view, data, and explanations." : ""
+                )
                 .accessibilityIdentifier("dashboard.detail.\(kind.rawValue)")
             }
             content

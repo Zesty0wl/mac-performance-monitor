@@ -8,8 +8,8 @@ enum DashboardCards {
     /// loaded with, and only grows for a new peak.
     struct Scale {
         var memory: ClosedRange<Double>
-        var network: ClosedRange<Double>
-        var disk: ClosedRange<Double>
+        var networkCeiling: Double
+        var diskCeiling: Double
         var temperature: ClosedRange<Double>
     }
 
@@ -38,6 +38,11 @@ enum DashboardCards {
         let used = sum(window, [.appMemory, .wired, .compressed])
         let network = sum(window, [.networkInBytesPerSec, .networkOutBytesPerSec])
         let disk = sum(window, [.diskReadBytesPerSec, .diskWriteBytesPerSec])
+        // A combined strip shares its chart's ceiling, unless both directions
+        // together go past it.
+        func domain(_ column: LiveColumn, _ ceiling: Double) -> ClosedRange<Double> {
+            0...max(ceiling, LiveChartGeometry.binaryNiceCeiling(column.range?.max ?? 0))
+        }
         let hasStored = window.values(.bucketDuration).contains { $0 > 0 }
         let derived =
             hasStored
@@ -77,7 +82,7 @@ enum DashboardCards {
                     )),
                 column: LiveColumn(
                     window, .gpuUtilizationRecorded, peak: .gpuUtilizationRecordedPeak,
-                    minimum: .gpuUtilizationRecordedMinimum),
+                    minimum: .gpuUtilizationRecordedMinimum, count: .gpuUtilizationRecordedCount),
                 domain: 0...100, format: MetricUnit.percent.format),
             Reading(
                 card: MetricCardData(
@@ -106,7 +111,7 @@ enum DashboardCards {
                         calculation:
                             "Download plus upload in bytes per second, across physical network interfaces. The figure is smoothed; the chart shows recorded rates."
                     )),
-                column: network, domain: scale.network, peak: peak(network),
+                column: network, domain: domain(network, scale.networkCeiling), peak: peak(network),
                 format: MetricUnit.byteRate.format, note: derived),
             Reading(
                 card: MetricCardData(
@@ -121,7 +126,7 @@ enum DashboardCards {
                         calculation:
                             "Read plus write in bytes per second, across real internal and external disks. Disk images are not counted. The figure is smoothed; the chart shows recorded rates."
                     )),
-                column: disk, domain: scale.disk, peak: peak(disk),
+                column: disk, domain: domain(disk, scale.diskCeiling), peak: peak(disk),
                 format: MetricUnit.byteRate.format, note: derived),
             Reading(
                 card: MetricCardData(
@@ -147,15 +152,13 @@ enum DashboardCards {
     ) -> LiveColumn {
         let columns = parts.map { window.values($0) }
         let durations = window.values(.bucketDuration)
-        var values: [Double] = []
-        var bounds: [Double] = []
-        values.reserveCapacity(durations.count)
-        bounds.reserveCapacity(durations.count)
-        for index in durations.indices {
-            let total = columns.reduce(0) { $0 + $1[index] }
-            values.append(total)
-            bounds.append(durations[index] == 0 ? total : .nan)
+        let values = durations.indices.map { index in
+            columns.reduce(0) { $0 + $1[index] }
         }
+        // Without a stored row every reading is its own bound: the same array.
+        let bounds =
+            durations.contains { $0 > 0 }
+            ? zip(values, durations).map { $1 == 0 ? $0 : .nan } : values
         return LiveColumn(
             times: window.timestamps, values: values[...], highs: bounds[...], lows: bounds[...],
             weights: window.values(.sampleCount), durations: durations)

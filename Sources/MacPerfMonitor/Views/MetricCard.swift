@@ -187,10 +187,7 @@ struct MetricCard: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help(data.helpKey ?? "")
-        .accessibilityLabel(
-            "\(t(data.label)): \(data.value ?? "unavailable")"
-                + (data.detail.map { ", \($0)" } ?? "")
-        )
+        .modifier(SpokenCardValue(data: data))
         .accessibilityHint(
             data.explanation != nil ? "Opens an explanation of this figure." : ""
         )
@@ -315,6 +312,30 @@ struct MetricCard: View {
     }
 }
 
+/// What VoiceOver says for a card. A live card's figure changes without SwiftUI
+/// knowing, so the label follows its feed, but only while VoiceOver is on.
+private struct SpokenCardValue: ViewModifier {
+    let data: MetricCardData
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var live: String?
+
+    func body(content: Content) -> some View {
+        let value = data.live == nil ? data.value : live ?? data.live?.value ?? data.value
+        content
+            .accessibilityLabel(
+                "\(t(data.label)): \(value ?? t("Unavailable"))"
+                    + (data.detail.map { ", \($0)" } ?? "")
+            )
+            .task(id: voiceOver) {
+                guard voiceOver, let feed = data.live else { return }
+                while !Task.isCancelled {
+                    if live != feed.value { live = feed.value }
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+    }
+}
+
 /// A card sparkline with the least scale it can get away with: a hairline at the
 /// bottom to sit the trend on, and the window's peak in the top corner.
 ///
@@ -369,20 +390,17 @@ private struct ScaledSparkline: View {
     let feed: MetricCardFeed
     var scrubbable = false
     var onActivate: (() -> Void)?
-    @State private var peak: String?
-    @State private var observer: UUID?
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
             LiveSparkline(
                 feed: feed, lineWidth: 1.5, scrubbable: scrubbable, onActivate: onActivate)
             VStack(alignment: .trailing, spacing: 0) {
-                if let peak {
-                    Text(peak)
-                        .font(.system(size: 9))
-                        .foregroundStyle(.tertiary)
-                        .padding(.trailing, 1)
-                }
+                LiveText(
+                    feed: feed.peakText, font: .systemFont(ofSize: 9),
+                    color: .tertiaryLabelColor, alignment: .right
+                )
+                .padding(.trailing, 1)
                 Spacer(minLength: 0)
                 Rectangle()
                     .fill(Color.primary.opacity(0.10))
@@ -390,14 +408,6 @@ private struct ScaledSparkline: View {
                     .frame(height: 0.5)
             }
             .allowsHitTesting(false)
-        }
-        .onAppear {
-            peak = feed.peak
-            observer = feed.observe { peak = feed.peak }
-        }
-        .onDisappear {
-            if let observer { feed.stopObserving(observer) }
-            observer = nil
         }
     }
 }
@@ -948,9 +958,14 @@ enum MemoryMetrics {
         ]
         let durations = window.values(.bucketDuration)
         for index in cards.indices {
-            let rawBounds = zip(columns[index], durations).map { value, duration in
-                duration == 0 ? value : Double.nan
-            }[...]
+            // Only a figure with no stored extremes needs its own bounds.
+            var rawBounds = columns[index]
+            if maxima[index] == nil, durations.contains(where: { $0 > 0 }) {
+                rawBounds =
+                    zip(columns[index], durations).map { value, duration in
+                        duration == 0 ? value : Double.nan
+                    }[...]
+            }
             cards[index].column = LiveColumn(
                 times: window.timestamps, values: columns[index],
                 highs: maxima[index].map { window.values($0) } ?? rawBounds,

@@ -1,5 +1,56 @@
 import Foundation
 
+/// Whether a reading has stayed over its limit, by the rule the CPU and GPU
+/// alerts use: eight seconds and three readings to start, then back below 80%
+/// of the limit to stop. The gap between the two keeps a load that hovers
+/// around its limit from flickering.
+public struct SustainedLoad: Sendable, Equatable {
+    static let duration: TimeInterval = 8
+
+    public private(set) var isActive = false
+    private var first: Date?
+    private var last: Date?
+    private var since: Date?
+    private var samples = 0
+
+    public init() {}
+
+    /// Nil until readings have been watched for long enough to judge.
+    public var verdict: Bool? {
+        if isActive { return true }
+        guard let first, let last, last.timeIntervalSince(first) >= Self.duration else {
+            return nil
+        }
+        return false
+    }
+
+    public mutating func add(
+        _ value: Double?, at date: Date, limit: Double, maximumGap: TimeInterval = 30
+    ) {
+        guard let value, value.isFinite else {
+            self = SustainedLoad()
+            return
+        }
+        if let last {
+            if date == last { return }
+            if date < last || date.timeIntervalSince(last) > maximumGap { self = SustainedLoad() }
+        }
+        first = first ?? date
+        last = date
+        if value >= limit {
+            since = since ?? date
+            samples += 1
+            if let since, date.timeIntervalSince(since) >= Self.duration, samples >= 3 {
+                isActive = true
+            }
+        } else {
+            since = nil
+            samples = 0
+            if value < limit * 0.8 { isActive = false }
+        }
+    }
+}
+
 /// The Dashboard's one-line answer to "is this Mac all right?".
 ///
 /// It judges by the limits the alerts use, so the page and a notification never
@@ -30,30 +81,30 @@ public struct MacHealth: Sendable, Equatable {
 
     public struct Input: Sendable {
         public var system: SystemSample?
-        /// Means over the last minute, 0...100. Nil until there is enough to
-        /// judge: one busy second is not a busy Mac.
-        public var cpuPercent: Double?
-        public var gpuPercent: Double?
+        /// Whether each has been over its limit for a while (`SustainedLoad`).
+        /// Nil until there is enough to judge: one busy second is not a busy Mac.
+        public var cpuBusy: Bool?
+        public var gpuBusy: Bool?
+        /// False while a memory warning is too new to call a state. A critical
+        /// level is always reported at once.
+        public var memoryWarningHeld: Bool
         public var topCPU: User?
         public var topGPU: User?
         public var topMemory: User?
-        public var busyCPUPercent: Double
-        public var busyGPUPercent: Double
         public var lowDiskPercent: Double
 
         public init(
-            system: SystemSample?, cpuPercent: Double? = nil, gpuPercent: Double? = nil,
+            system: SystemSample?, cpuBusy: Bool? = nil, gpuBusy: Bool? = nil,
             topCPU: User? = nil, topGPU: User? = nil, topMemory: User? = nil,
-            limits: AlertConfig = .default
+            memoryWarningHeld: Bool = true, limits: AlertConfig = .default
         ) {
             self.system = system
-            self.cpuPercent = cpuPercent
-            self.gpuPercent = gpuPercent
+            self.cpuBusy = cpuBusy
+            self.gpuBusy = gpuBusy
             self.topCPU = topCPU
+            self.memoryWarningHeld = memoryWarningHeld
             self.topGPU = topGPU
             self.topMemory = topMemory
-            busyCPUPercent = Double(limits.highCPUThresholdPercent)
-            busyGPUPercent = Double(limits.highGPUThresholdPercent)
             lowDiskPercent = Double(limits.lowDiskSpaceThresholdPercent)
         }
     }
@@ -106,15 +157,15 @@ public struct MacHealth: Sendable, Equatable {
                     cause: cause?.identity))
         }
 
-        if let cpu = input.cpuPercent {
+        if let busy = input.cpuBusy {
             checked.append(.processor)
-            if cpu >= input.busyCPUPercent {
+            if busy {
                 add(.processor, .busy, t("The processor is working hard"), input.topCPU)
             }
         }
-        if let gpu = input.gpuPercent {
+        if let busy = input.gpuBusy {
             checked.append(.graphics)
-            if gpu >= input.busyGPUPercent {
+            if busy {
                 add(.graphics, .busy, t("The GPU is working hard"), input.topGPU)
             }
         }
@@ -123,6 +174,7 @@ public struct MacHealth: Sendable, Equatable {
                 checked.append(.memory)
                 switch system.pressureLevel {
                 case .normal: break
+                case .warning where !input.memoryWarningHeld: break
                 case .warning:
                     add(.memory, .unusual, t("Memory is getting tight"), input.topMemory)
                 case .critical:

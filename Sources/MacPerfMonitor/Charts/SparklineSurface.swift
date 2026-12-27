@@ -26,6 +26,9 @@ final class MetricCardFeed {
     /// The largest value in the window, already formatted. Drawn in the corner
     /// of the strip so a bare sparkline has something to read against.
     private(set) var peak: String?
+    /// The same label, drawn without SwiftUI: a rising peak changes it on live
+    /// ticks, and must not lay the page out again.
+    let peakText = TextFeed("")
     private(set) var tint: NSColor = .labelColor
     /// The raw window column behind the sparkline, zero-copy.
     private(set) var column: LiveColumn?
@@ -47,6 +50,7 @@ final class MetricCardFeed {
     ) {
         self.value = value
         self.peak = peak
+        peakText.publish(peak ?? "")
         self.tint = tint
         self.column = column
         self.companions = companions

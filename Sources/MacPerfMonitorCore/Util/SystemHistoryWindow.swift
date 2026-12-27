@@ -114,6 +114,9 @@ public struct SystemHistoryWindow {
         case gpuUtilizationRecorded
         case gpuUtilizationRecordedMinimum
         case gpuUtilizationRecordedPeak
+        /// Stored rows do not say how many GPU readings they hold, and the
+        /// whole system's count is not that, so theirs is NaN (unknown).
+        case gpuUtilizationRecordedCount
     }
 
     /// Timestamps as `timeIntervalSinceReferenceDate`, oldest first.
@@ -320,6 +323,8 @@ public struct SystemHistoryWindow {
             minima?.gpuUtilization ?? .nan)
         columns[Column.gpuUtilizationRecordedPeak.rawValue].append(
             point.gpuUtilization == nil ? .nan : peaks.gpuUtilization ?? .nan)
+        columns[Column.gpuUtilizationRecordedCount.rawValue].append(
+            point.bucketDuration > 0 ? .nan : point.gpuUtilization == nil ? 0 : 1)
         latest = point
     }
 

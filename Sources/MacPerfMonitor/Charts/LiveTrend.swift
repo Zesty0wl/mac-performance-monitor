@@ -33,13 +33,14 @@ struct LiveColumn {
 
     init(
         _ window: SystemHistoryWindow, _ column: SystemHistoryWindow.Column,
-        peak: SystemHistoryWindow.Column? = nil, minimum: SystemHistoryWindow.Column? = nil
+        peak: SystemHistoryWindow.Column? = nil, minimum: SystemHistoryWindow.Column? = nil,
+        count: SystemHistoryWindow.Column = .sampleCount
     ) {
         times = window.timestamps
         values = window.values(column)
         highs = peak.map { window.values($0) }
         lows = minimum.map { window.values($0) }
-        weights = window.values(.sampleCount)
+        weights = window.values(count)
         durations = window.values(.bucketDuration)
     }
 

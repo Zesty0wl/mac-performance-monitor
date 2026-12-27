@@ -5,9 +5,8 @@ import SwiftUI
 /// One app with everything working for it, or a single process, and what it is
 /// using right now.
 struct AppUse: Identifiable, Equatable {
+    /// The app's own identity for a group, so opening it shows the same total.
     var id: ProcessIdentity
-    /// The process to open in the Processes tab.
-    var process: ProcessIdentity
     var name: String
     var path: String?
     var count: Int
@@ -20,12 +19,10 @@ struct AppUse: Identifiable, Equatable {
     init(group: AppGroup) {
         self.init(group.total, count: group.members.count)
         id = group.identity
-        process = group.leader.id
     }
 
     init(_ sample: ProcessSample, count: Int = 1) {
         id = sample.id
-        process = sample.id
         name = count > 1 ? sample.name : sample.labeledName
         path = sample.executablePath
         self.count = count
@@ -94,25 +91,50 @@ enum AppUseMetric: String, CaseIterable, Identifiable {
 /// process list. They refresh every two seconds at most: a ranking that moves
 /// faster than that cannot be read.
 final class DashboardNow: ObservableObject {
-    @Published private(set) var apps: [AppUse] = []
+    /// Nil until processes have been read once.
+    @Published private(set) var apps: [AppUse]?
     @Published private(set) var health = MacHealth()
 
-    private var minute: [(date: Date, cpu: Double, gpu: Double?)] = []
+    private var cpu = SustainedLoad()
+    private var gpu = SustainedLoad()
+    private var pressure = SustainedLoad()
+    /// The last few seconds, about as long as a process reading covers, so an
+    /// app's share is taken of the same moment.
+    private var recent: [(date: Date, cpu: Double, gpu: Double?)] = []
+    private var limits = AlertConfig.default
+    private var last = Date.distantPast
     private var refreshed = Date.distantPast
     static let interval: TimeInterval = 1.9
+    private static let shareWindow: TimeInterval = 6
 
-    /// Seeds the last minute from recorded rows, so the line can judge at once.
-    func seed(_ points: [SystemHistoryPoint]) {
-        guard minute.isEmpty else { return }
-        let recent = Date().addingTimeInterval(-60)
-        minute = points.suffix(300).filter { $0.bucketDuration == 0 && $0.date >= recent }
-            .map { ($0.date, $0.cpuLoad * 100, $0.gpuUtilization) }
+    /// Judges the last minute's recorded rows, so the line has an answer at once.
+    func seed(_ points: [SystemHistoryPoint], limits: AlertConfig) {
+        guard last == .distantPast else { return }
+        self.limits = limits
+        let start = Date().addingTimeInterval(-60)
+        for point in points.suffix(300) where point.bucketDuration == 0 && point.date >= start {
+            add(point.date, cpu: point.cpuLoad * 100, gpu: point.gpuUtilization, pressure: nil)
+        }
     }
 
     func add(_ system: SystemSample) {
-        if let last = minute.last, system.timestamp <= last.date { return }
-        minute.append((system.timestamp, system.cpuLoad * 100, system.gpuUtilization))
-        minute.removeAll { $0.date < system.timestamp.addingTimeInterval(-60) }
+        add(
+            system.timestamp, cpu: system.cpuLoad * 100, gpu: system.gpuUtilization,
+            pressure: system.pressureSampleValid == false
+                ? nil : Double(system.pressureLevel.rawValue))
+    }
+
+    private func add(_ date: Date, cpu load: Double, gpu use: Double?, pressure level: Double?) {
+        guard date > last else { return }
+        last = date
+        let gap = max(30, min(120, SamplerModel.configuredHighResInterval() * 3))
+        cpu.add(
+            load, at: date, limit: Double(limits.highCPUThresholdPercent), maximumGap: gap)
+        gpu.add(use, at: date, limit: Double(limits.highGPUThresholdPercent), maximumGap: gap)
+        pressure.add(
+            level, at: date, limit: Double(PressureLevel.warning.rawValue), maximumGap: gap)
+        recent.append((date, load, use))
+        recent.removeAll { $0.date < date.addingTimeInterval(-Self.shareWindow) }
     }
 
     func refresh(
@@ -121,37 +143,33 @@ final class DashboardNow: ObservableObject {
     ) {
         guard force || now.timeIntervalSince(refreshed) >= Self.interval else { return }
         refreshed = now
+        self.limits = limits
         let (groups, loose) = AppGrouping.group(processes)
         let all = groups.map(AppUse.init(group:)) + loose.map { AppUse($0) }
-        if all != apps { apps = all }
+        if !all.isEmpty, all != apps { apps = all }
 
-        let cpu = mean(minute.map { ($0.date, $0.cpu) })
-        let gpu = mean(minute.compactMap { row in row.gpu.map { (row.date, $0) } })
+        func mean(_ values: [Double]) -> Double {
+            values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count)
+        }
         func top(_ metric: AppUseMetric, of whole: Double) -> MacHealth.User? {
             guard whole > 0, let app = all.max(by: { metric.value($0) < metric.value($1) }),
                 metric.value(app) > 0
             else { return nil }
-            return .init(
-                name: app.name, identity: app.process, share: metric.value(app) / whole)
+            return .init(name: app.name, identity: app.id, share: metric.value(app) / whole)
         }
         let cores = Double(max(1, CPUTopology.current.logicalCores))
+        // Of what the GPU did, not of what could be traced to a process: a small
+        // app must not be blamed for work nobody was named for.
+        let gpuWhole = max(mean(recent.compactMap(\.gpu)), all.reduce(0) { $0 + $1.gpu })
         let next = MacHealth.judge(
             .init(
-                system: system, cpuPercent: cpu, gpuPercent: gpu,
-                topCPU: top(.cpu, of: (cpu ?? 0) * cores),
-                topGPU: top(.gpu, of: all.reduce(0) { $0 + $1.gpu }),
+                system: system, cpuBusy: cpu.verdict, gpuBusy: gpu.verdict,
+                topCPU: top(.cpu, of: mean(recent.map(\.cpu)) * cores),
+                topGPU: top(.gpu, of: gpuWhole),
                 topMemory: top(
                     .memory, of: Double(system.map(DashboardCards.usedMemory) ?? 0)),
-                limits: limits))
+                memoryWarningHeld: pressure.isActive, limits: limits))
         if next != health { health = next }
-    }
-
-    /// Nil until the readings span ten seconds: one busy moment is not a state.
-    private func mean(_ rows: [(date: Date, value: Double)]) -> Double? {
-        guard let first = rows.first, let last = rows.last,
-            last.date.timeIntervalSince(first.date) >= 10
-        else { return nil }
-        return rows.reduce(0) { $0 + $1.value } / Double(rows.count)
     }
 }
 
@@ -179,9 +197,11 @@ struct DashboardHealthLine: View {
             Spacer(minLength: 8)
             if let finding = health.findings.first {
                 if let cause = finding.cause {
-                    Button("Show Process") { openProcess(cause) }
+                    Button(cause.isAppGroup ? "Show App" : "Show Process") { openProcess(cause) }
                 }
-                Button("Show in Explorer") { openArea(finding.area) }
+                Button(finding.area == .storage ? "Show Disk Usage" : "Show in Explorer") {
+                    openArea(finding.area)
+                }
             }
         }
         .controlSize(.small)
@@ -232,26 +252,29 @@ struct DashboardAppsList: View {
 
     private struct Row: Identifiable {
         var id: ProcessIdentity
-        var process: ProcessIdentity
         var name: String
         var path: String?
         var count: Int
         var value: Double
     }
 
+    /// GPU use by app is not recorded, so it is always "Now" whatever was picked.
+    private var overRange: Bool { showsRange && metric.recorded != nil }
+
     private var ranked: [Row]? {
         let rows: [Row]
-        if showsRange, metric.recorded != nil {
+        if overRange {
             guard let recorded else { return nil }
             rows = recorded.map {
                 Row(
-                    id: $0.identity, process: $0.identity, name: $0.labeledName,
+                    id: $0.identity, name: $0.labeledName,
                     path: $0.executablePath, count: 1, value: metric.value($0))
             }
         } else {
-            rows = now.apps.map {
+            guard let apps = now.apps else { return nil }
+            rows = apps.map {
                 Row(
-                    id: $0.id, process: $0.process, name: $0.name, path: $0.path, count: $0.count,
+                    id: $0.id, name: $0.name, path: $0.path, count: $0.count,
                     value: metric.value($0))
             }
         }
@@ -268,7 +291,10 @@ struct DashboardAppsList: View {
             .pickerStyle(.segmented).labelsHidden().controlSize(.small)
             list
             HStack {
-                Picker("Period", selection: $showsRange) {
+                Picker(
+                    "Period",
+                    selection: Binding(get: { overRange }, set: { showsRange = $0 })
+                ) {
                     Text("Now").tag(false)
                     Text(range.label).tag(true)
                 }
@@ -289,9 +315,13 @@ struct DashboardAppsList: View {
                 let top = max(ranked.first?.value ?? 1, .leastNonzeroMagnitude)
                 ForEach(ranked) { row(_: $0, share: $0.value / top) }
                 if ranked.isEmpty {
-                    Text("Nothing is using this right now.")
-                        .font(.callout).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Text(
+                        overRange
+                            ? "No recorded processes for this range."
+                            : "Nothing is using this right now."
+                    )
+                    .font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -303,7 +333,7 @@ struct DashboardAppsList: View {
 
     private func row(_ row: Row, share: Double) -> some View {
         Button {
-            open(row.process)
+            open(row.id)
         } label: {
             HStack(spacing: 7) {
                 Image(nsImage: ProcessIconProvider.shared.icon(forPath: row.path))
