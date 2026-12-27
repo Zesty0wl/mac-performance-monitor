@@ -1,5 +1,28 @@
 # Release Checklist
 
+## 2.10.1 Release (27 December 2026)
+
+Fixes Explorer freezing at some window sizes when scroll bars are always
+visible. Tag `v2.10.1.319` pins commit `63499be3a1a7407c6f9c1fb73a82cc474c2bf860`.
+[Hosted CI](https://github.com/Zesty0wl/mac-performance-monitor/actions/runs/52168961088)
+passed on macOS 15 and the Xcode 27 runner for that commit. The app was built
+from `a46aa1e`; the only later change is to a test.
+
+The app and installer are notarized and stapled. The ZIP and package hold the
+same files as the signed app. The same build, under a temporary identity, opened
+a copy of real 2.9.0 history and recorded to it. The uploaded draft files matched
+the checked files, and the update signature verifies. Not tested before
+publishing: installing the package, and a full update through Sparkle.
+
+The app was built with `build.sh`, `bundle.sh` and `sign.sh`, then notarized,
+instead of `install.sh`, so the installed copy was left running.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `MacPerformanceMonitor.pkg` | `65266e1411329c8edcb9da0fec9c31a3a886a5276e7576a94f0604953ffed95d` |
+| `MacPerformanceMonitor-2.10.1.319.zip` | `676dfe0ad54b7d6e3521b03a5fc45e87bcd86893203e20c9e7c45b52c4f2a373` |
+| `appcast.xml` | `d0eeb13f8c33d94c6b6128e36e43cd77ad91944d90254c1490dff970d0f545e3` |
+
 ## 2.10.0 Release (27 December 2026)
 
 Tag `v2.10.0.318` pins commit `fcc4974312fd14c397c9a93c50b8138a71d194c9`.
