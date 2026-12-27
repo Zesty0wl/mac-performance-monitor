@@ -175,6 +175,12 @@ enum PortNodes {
         if let name = named?.deviceName { return name }
         if port.activePowerSource != nil { return t("Charger") }
         if let kind = port.partner?.partnerKind { return kind }
+        // Drawing power without saying what it is.
+        if !port.transportsActive.contains(where: { $0 != "CC" }),
+            !port.authorizationPending, port.transportsUnauthorized.isEmpty
+        {
+            return t("Power only")
+        }
         return t("Connected")
     }
 
@@ -270,8 +276,9 @@ enum PortNodes {
         var properties: [HardwareProperty] = []
         properties.append(
             HardwareProperty("Status", port.isConnected ? t("Connected") : headline(for: port)))
-        if port.isConnected {
-            properties.append(HardwareProperty("Connected to", headline(for: port)))
+        let device = headline(for: port)
+        if port.isConnected, ![t("Connected"), t("Power only")].contains(device) {
+            properties.append(HardwareProperty("Connected to", device))
         }
         let supported = port.transportsSupported.filter { $0 != "CC" }
         if !supported.isEmpty {

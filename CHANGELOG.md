@@ -31,6 +31,15 @@ Notable changes to Mac Performance Monitor. This project follows
   beside the pressure chart. Explanations are behind an info button, and most
   charts open in Explorer over the same time.
 
+- **A clearer Hardware page.** Anything that needs attention comes first: a disk
+  that is nearly full, a battery that needs service, or a fault on a port. The
+  overview uses two columns, says each thing once, and matches the Mac it is on.
+  Sections with a few items show their details as soon as you open them. Serial
+  numbers and unique IDs are covered until you click Show, and Export can leave
+  out serial numbers, network names and addresses. Disks are read again when you
+  return to the page or one is connected. Command-F goes to the search box, and
+  "wifi" now finds Wi-Fi.
+
 - **The welcome screens cover the whole app,** not only memory pressure.
 
 - **Explorer shows more and says more.** Every chart has its newest value, or its

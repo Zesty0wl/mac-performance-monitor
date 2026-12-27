@@ -774,6 +774,15 @@ enum ChartBenchmark {
                         facts.memoryType = "LPDDR5, Micron"
                         model.previewFacts = facts
                     }
+                    // laptop: a battery asking for service and a nearly full disk.
+                    if environment["MPM_HARDWARE_SOC"] == "laptop", model.previewFacts == nil {
+                        var facts = HardwareFacts()
+                        facts.battery = HardwareFacts.Battery(
+                            cycleCount: 1_012, healthPercent: 74, designCapacitymAh: 6249,
+                            maxCapacitymAh: 4624, condition: t("Service recommended"),
+                            chargePercent: 61, isHealthy: false)
+                        model.previewFacts = facts
+                    }
                 })
         }
         if options.scenario == .diskMapPage {
@@ -1146,6 +1155,9 @@ enum ChartBenchmark {
         func run() {
             let app = NSApplication.shared
             app.setActivationPolicy(.prohibited)
+            if ProcessInfo.processInfo.environment["MPM_APPEARANCE"] == "dark" {
+                app.appearance = NSAppearance(named: .darkAqua)
+            }
             prepareWindow()
             remaining = options.ticks
             timer = Timer.scheduledTimer(withTimeInterval: options.interval, repeats: true) {

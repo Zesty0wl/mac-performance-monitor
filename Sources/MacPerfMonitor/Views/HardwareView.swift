@@ -10,6 +10,10 @@ import SwiftUI
 /// read once when first opened and again only when Refresh is pressed.
 struct HardwareView: View {
     @ObservedObject private var model = HardwareExplorerModel.shared
+    @AppStorage(HardwareExplorerModel.leaveOutIdentifiersKey) private var leaveOutIdentifiers =
+        false
+    @FocusState private var searchFocused: Bool
+    @EnvironmentObject private var appState: AppState
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,6 +31,9 @@ struct HardwareView: View {
         .onAppear {
             model.refreshIfNeeded()
             model.watchPorts(true)
+        }
+        .onChange(of: appState.mainWindowVisible) { _, visible in
+            if visible { model.refreshStorageIfStale() }
         }
         .onDisappear { model.watchPorts(false) }
     }
@@ -58,6 +65,8 @@ struct HardwareView: View {
                 Button("Copy as Text") { model.copyToPasteboard(model.reportText()) }
                 Button("Save Report\u{2026}") { model.saveReport(json: false) }
                 Button("Save JSON\u{2026}") { model.saveReport(json: true) }
+                Divider()
+                Toggle("Leave Out Serial Numbers and Addresses", isOn: $leaveOutIdentifiers)
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }
@@ -76,7 +85,7 @@ struct HardwareView: View {
             parts.append(ByteFormat.string(memory, fractionDigits: 0))
         }
         if parts.isEmpty {
-            return model.isRefreshing ? "Reading this Mac\u{2026}" : "This Mac"
+            return model.isRefreshing ? t("Reading this Mac\u{2026}") : t("This Mac")
         }
         return parts.joined(separator: ", ")
     }
@@ -87,6 +96,11 @@ struct HardwareView: View {
                 .foregroundStyle(.secondary)
             TextField("Search hardware", text: $model.query)
                 .textFieldStyle(.plain)
+                .focused($searchFocused)
+                .onSubmit {
+                    if let first = model.hits.first { model.selectedID = first.node.id }
+                }
+                .onExitCommand { model.query = "" }
             if !model.query.isEmpty {
                 Button {
                     model.query = ""
@@ -104,7 +118,16 @@ struct HardwareView: View {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(.quaternary.opacity(0.5))
         )
-        .frame(width: 260)
+        .frame(minWidth: 160, idealWidth: 260, maxWidth: 260)
+        .background {
+            // Command-F from anywhere on the page.
+            Button("Search hardware") { searchFocused = true }
+                .keyboardShortcut("f", modifiers: .command)
+                .opacity(0)
+                .focusable(false)
+                .accessibilityHidden(true)
+        }
+        .help("Search hardware (Command-F)")
     }
 
     @ViewBuilder
@@ -119,16 +142,13 @@ struct HardwareView: View {
                     .monospacedDigit()
             }
         } else if let capturedAt = model.capturedAt {
-            VStack(alignment: .trailing, spacing: 1) {
-                Text("Updated \(capturedAt.formatted(date: .omitted, time: .standard))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if let seconds = model.lastCaptureSeconds {
-                    Text(String(format: "%.1f s", seconds))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-            }
+            Text(
+                "Updated \(capturedAt.formatted(date: Calendar.current.isDateInToday(capturedAt) ? .omitted : .abbreviated, time: .shortened))"
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
         }
     }
 }
@@ -175,10 +195,10 @@ private struct HardwareSidebar: View {
     private var results: some View {
         let hits = model.hits
         if hits.isEmpty {
-            Text(model.isRefreshing ? "Still reading\u{2026}" : "No matches")
+            Text(model.isRefreshing ? t("Still reading\u{2026}") : t("No matches"))
                 .foregroundStyle(.secondary)
         } else {
-            Section("\(hits.count) \(hits.count == 1 ? "match" : "matches")") {
+            Section(hits.count == 1 ? t("1 match") : t("%@ matches", "\(hits.count)")) {
                 ForEach(hits) { hit in
                     HardwareHitRow(hit: hit)
                         .tag(hit.node.id)
@@ -217,6 +237,10 @@ private struct HardwareSidebarRow: View {
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
                     .background(Capsule().fill(.quaternary))
+            } else if isSection, node.properties.isEmpty {
+                Text("None")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -224,6 +248,14 @@ private struct HardwareSidebarRow: View {
 
 private struct HardwareHitRow: View {
     let hit: HardwareSearchHit
+
+    /// The matching fact, or what the thing is when its name matched. An
+    /// identifier is named but not shown.
+    private var answer: String? {
+        guard let first = hit.matchedProperties.first else { return hit.node.subtitle }
+        return first.isIdentifier
+            ? first.label : "\(first.label): \(first.value)"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -233,11 +265,10 @@ private struct HardwareHitRow: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-            if let first = hit.matchedProperties.first {
-                Text("\(first.label): \(first.value)")
+            if let answer {
+                Text(answer)
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
+                    .lineLimit(2)
             }
         }
         .padding(.vertical, 2)
@@ -258,9 +289,9 @@ private struct HardwareDetail: View {
                     node: node, path: model.path(to: id), section: model.sectionContaining(id),
                     query: model.query, model: model)
             } else if model.isRefreshing {
-                placeholder("Reading\u{2026}")
+                placeholder(t("Reading\u{2026}"))
             } else {
-                placeholder("Select an item")
+                placeholder(t("Select an item"))
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
@@ -274,6 +305,8 @@ private struct HardwareDetail: View {
 }
 
 private struct HardwareNodeDetail: View {
+    @AppStorage(HardwareExplorerModel.leaveOutIdentifiersKey) private var leaveOutIdentifiers =
+        false
     let node: HardwareNode
     let path: [HardwareNode]
     let section: HardwareSection?
@@ -281,7 +314,39 @@ private struct HardwareNodeDetail: View {
     @ObservedObject var model: HardwareExplorerModel
 
     private var isSectionRoot: Bool { node.id == section?.id }
-    private var isFeatureList: Bool { node.id.hasSuffix("/native/features") }
+    private func isFeatureList(_ node: HardwareNode) -> Bool {
+        node.id.hasSuffix("/native/features")
+    }
+    /// A few items show what is in them straight away; more than that read
+    /// better as a list to choose from. Ports keep their own pages, which
+    /// lead with the diagnostics.
+    private var showsChildrenInline: Bool {
+        section?.id != "ports" && (1...4).contains(node.children.count)
+    }
+
+    @ViewBuilder
+    private func properties(of node: HardwareNode) -> some View {
+        if isFeatureList(node) {
+            HardwareFeatureCloud(properties: node.properties, query: query)
+        } else {
+            HardwarePropertyTable(
+                node: node, query: query, model: model,
+                hiddenGroup: port == nil ? nil : PortDiagnostics.propertyGroup)
+        }
+    }
+
+    private func inlinePanel(_ child: HardwareNode) -> some View {
+        HardwarePanel(
+            verbatim: child.title, subtitle: child.subtitle, systemImage: child.systemImage
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                if !child.properties.isEmpty { properties(of: child) }
+                if !child.children.isEmpty {
+                    HardwareChildList(children: child.children, model: model)
+                }
+            }
+        }
+    }
     /// The port this page shows, when it is one.
     private var port: HardwareFacts.PortSummary? {
         model.facts.ports?.first { $0.nodeID == node.id }
@@ -290,7 +355,7 @@ private struct HardwareNodeDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                breadcrumb
+                if path.count > 1 { breadcrumb }
                 heading
                 if let note = section?.note, isSectionRoot {
                     noteBanner(note)
@@ -300,18 +365,19 @@ private struct HardwareNodeDetail: View {
                         PortFindingList(findings: port.findings)
                     }
                 }
-                if isFeatureList {
-                    HardwarePanel("Features", systemImage: "checklist") {
-                        HardwareFeatureCloud(properties: node.properties, query: query)
-                    }
-                } else if !node.properties.isEmpty {
-                    HardwarePanel("Properties", systemImage: "list.bullet.rectangle") {
-                        HardwarePropertyTable(
-                            node: node, query: query, model: model,
-                            hiddenGroup: port == nil ? nil : PortDiagnostics.propertyGroup)
+                if !node.properties.isEmpty {
+                    HardwarePanel(
+                        isFeatureList(node) ? "Features" : "Properties",
+                        systemImage: isFeatureList(node) ? "checklist" : "list.bullet.rectangle"
+                    ) {
+                        properties(of: node)
                     }
                 }
-                if !node.children.isEmpty {
+                if showsChildrenInline {
+                    ForEach(node.children) { child in
+                        inlinePanel(child)
+                    }
+                } else if !node.children.isEmpty {
                     HardwarePanel(
                         isSectionRoot ? "Items" : "Attached",
                         systemImage: "point.3.connected.trianglepath.dotted"
@@ -367,30 +433,18 @@ private struct HardwareNodeDetail: View {
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
-                Text(summary)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
             }
             Spacer()
             Button {
-                model.copyToPasteboard(HardwareReport.text(for: node))
+                model.copy(node)
             } label: {
                 Label("Copy", systemImage: "doc.on.doc")
             }
-            .help("Copy this item and everything under it as text")
+            .help(
+                leaveOutIdentifiers
+                    ? "Copy this item as text, without serial numbers and addresses"
+                    : "Copy this item and everything under it as text")
         }
-    }
-
-    private var summary: String {
-        var parts: [String] = []
-        let count = node.properties.count
-        if count > 0 { parts.append("\(count) \(count == 1 ? "property" : "properties")") }
-        let below = node.descendantCount
-        if below > 0 { parts.append("\(below) \(below == 1 ? "item" : "items") below") }
-        if let section, isSectionRoot {
-            parts.append(String(format: "read in %.1f s", section.captureSeconds))
-        }
-        return parts.joined(separator: ", ")
     }
 
     private func noteBanner(_ note: String) -> some View {
@@ -438,27 +492,47 @@ private struct HardwarePropertyTable: View {
     }
 }
 
+/// "Show" and "Hide" for a covered value, naming it for VoiceOver.
+struct HardwareRevealButton: View {
+    let what: Text
+    @Binding var isRevealed: Bool
+
+    var body: some View {
+        Button(isRevealed ? "Hide" : "Show") { isRevealed.toggle() }
+            .buttonStyle(.link)
+            .accessibilityLabel(
+                Text(isRevealed ? "Hide" : "Show") + Text(verbatim: ", ") + what)
+    }
+}
+
 private struct HardwarePropertyRow: View {
     let property: HardwareProperty
     let query: String
     @ObservedObject var model: HardwareExplorerModel
     @State private var hovering = false
+    @State private var isRevealed = false
 
     private var highlighted: Bool {
-        let needle = query.trimmingCharacters(in: .whitespaces)
-        return !needle.isEmpty && property.matches(needle)
+        HardwareSearch.highlights(property.label + " " + property.value, query: query)
     }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(property.label)
                 .foregroundStyle(.secondary)
-                .frame(width: 220, alignment: .trailing)
+                .frame(width: 200, alignment: .leading)
                 .lineLimit(2)
-            Text(property.value)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if !property.isCovered || isRevealed {
+                    Text(property.value)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if property.isCovered {
+                    HardwareRevealButton(what: Text(property.label), isRevealed: $isRevealed)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 model.copyToPasteboard(property.value)
             } label: {
@@ -482,7 +556,9 @@ private struct HardwarePropertyRow: View {
         .onHover { hovering = $0 }
         .contextMenu {
             Button("Copy Value") { model.copyToPasteboard(property.value) }
-            Button("Copy \u{201C}\(property.label): \(property.value)\u{201D}") {
+            Button(
+                "Copy \u{201C}\(property.label): \(property.isCovered && !isRevealed ? "\u{2026}" : property.value)\u{201D}"
+            ) {
                 model.copyToPasteboard("\(property.label): \(property.value)")
             }
         }
@@ -614,7 +690,7 @@ private struct HardwareChildRow: View {
                 }
                 Spacer()
                 if !node.children.isEmpty {
-                    Text("\(node.children.count) inside")
+                    Text(t("%@ inside", "\(node.children.count)"))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -639,7 +715,8 @@ private struct HardwareChildRow: View {
 
 /// The panel card every Hardware page uses, matching the other tabs.
 struct HardwarePanel<Content: View>: View {
-    let title: LocalizedStringKey
+    let title: Text
+    var subtitle: String? = nil
     let systemImage: String
     var action: (() -> Void)? = nil
     @ViewBuilder var content: () -> Content
@@ -648,9 +725,20 @@ struct HardwarePanel<Content: View>: View {
         _ title: LocalizedStringKey, systemImage: String, action: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) {
-        self.title = title
+        self.title = Text(title)
         self.systemImage = systemImage
         self.action = action
+        self.content = content
+    }
+
+    /// A panel named after a device, which is never translated.
+    init(
+        verbatim title: String, subtitle: String?, systemImage: String,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.title = Text(verbatim: title)
+        self.subtitle = subtitle
+        self.systemImage = systemImage
         self.content = content
     }
 
@@ -660,17 +748,31 @@ struct HardwarePanel<Content: View>: View {
                 Image(systemName: systemImage)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Text(title)
+                title
                     .font(.headline)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 8)
                 if let action {
                     Button(action: action) {
-                        Label("Details", systemImage: "chevron.right")
-                            .labelStyle(.titleAndIcon)
-                            .font(.caption)
+                        HStack(spacing: 3) {
+                            Text("Details")
+                            Image(systemName: "chevron.right")
+                                .imageScale(.small)
+                        }
+                        .font(.callout)
+                        .fixedSize()
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Color.accentColor)
+                    .accessibilityLabel(Text("Details") + Text(verbatim: ", ") + title)
                 }
             }
             content()
@@ -759,6 +861,55 @@ struct HardwareFlowLayout: Layout {
                 x += size.width + spacing
             }
             y += row.height + spacing
+        }
+    }
+}
+
+/// Tiles of equal width that fill the row, as many across as fit, each row as
+/// tall as its tallest tile. A last row that is not full keeps the width.
+struct HardwareTileGrid: Layout {
+    var minTileWidth: CGFloat
+    var spacing: CGFloat
+
+    private func columns(_ width: CGFloat, count: Int) -> Int {
+        min(max(1, Int((width + spacing) / (minTileWidth + spacing))), max(count, 1))
+    }
+
+    private func rows(_ subviews: Subviews, width: CGFloat) -> (tile: CGFloat, heights: [CGFloat]) {
+        let across = columns(width, count: subviews.count)
+        let tile = (width - spacing * CGFloat(across - 1)) / CGFloat(across)
+        let heights = stride(from: 0, to: subviews.count, by: across).map { start in
+            subviews[start..<min(start + across, subviews.count)]
+                .map { $0.sizeThatFits(ProposedViewSize(width: tile, height: nil)).height }
+                .max() ?? 0
+        }
+        return (tile, heights)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(
+            by: CGSize(width: minTileWidth, height: 0)
+        ).width
+        guard width.isFinite else { return CGSize(width: minTileWidth, height: 0) }
+        let heights = rows(subviews, width: width).heights
+        return CGSize(
+            width: width,
+            height: heights.reduce(0, +) + spacing * CGFloat(max(heights.count - 1, 0)))
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        let (tile, heights) = rows(subviews, width: bounds.width)
+        let across = columns(bounds.width, count: subviews.count)
+        var y = bounds.minY
+        for (row, height) in heights.enumerated() {
+            for column in 0..<across where row * across + column < subviews.count {
+                subviews[row * across + column].place(
+                    at: CGPoint(x: bounds.minX + CGFloat(column) * (tile + spacing), y: y),
+                    proposal: ProposedViewSize(width: tile, height: height))
+            }
+            y += height + spacing
         }
     }
 }

@@ -20,7 +20,7 @@ final class HardwareExplorerTests: XCTestCase {
             HardwareLabel.label(forKey: "USBDeviceKeyFirmwareRevision"), "Firmware revision")
         XCTAssertEqual(HardwareLabel.label(forKey: "some_bsd_name_thing"), "Some BSD name thing")
         XCTAssertEqual(HardwareLabel.label(forKey: "device_serial_num"), "Serial number")
-        XCTAssertEqual(HardwareLabel.title(forName: "hardware_overview"), "Hardware overview")
+        XCTAssertEqual(HardwareLabel.title(forName: "hardware_overview"), "System Information")
         XCTAssertEqual(
             HardwareLabel.title(forName: "thunderboltusb4_bus_2"), "Thunderbolt/USB4 bus 2")
         XCTAssertEqual(HardwareLabel.title(forName: "USB 3.1 Bus"), "USB 3.1 Bus")
@@ -190,7 +190,7 @@ final class HardwareExplorerTests: XCTestCase {
             systemImage: "internaldrive")
         let volume = nodes[0]
         XCTAssertEqual(volume.title, "Macintosh HD - Data")
-        XCTAssertEqual(volume.subtitle, "APFS")
+        XCTAssertEqual(volume.subtitle, "23.2 GB available of 460.4 GB")
         XCTAssertTrue(volume.children.isEmpty)
         XCTAssertEqual(volume.propertyGroups, [nil, "Physical drive"])
         let drive = volume.properties(in: "Physical drive")
@@ -283,6 +283,303 @@ final class HardwareExplorerTests: XCTestCase {
         XCTAssertEqual(lcd.first?.node.title, "Color LCD")
     }
 
+    // MARK: - Attention
+
+    private func volume(
+        _ name: String, _ mount: String, free: UInt64, image: Bool = false, writable: Bool = true,
+        usable: UInt64? = nil, backup: Bool = false, container: String? = nil
+    ) -> HardwareFacts.Volume {
+        HardwareFacts.Volume(
+            name: name, mountPoint: mount, capacityBytes: 1000 << 30, freeBytes: free << 30,
+            isInternal: true, usableBytes: usable.map { $0 << 30 }, isDiskImage: image,
+            isWritable: writable, isBackup: backup, container: container)
+    }
+
+    func testAttentionJudgesOnlyVolumesThatCanRunShort() {
+        var facts = HardwareFacts()
+        facts.volumes = [
+            // Little is free, but macOS can clear plenty.
+            volume("Startup", "/", free: 20, writable: false, usable: 300),
+            volume("Low", "/Volumes/Low", free: 80),
+            volume("Full", "/Volumes/Full", free: 30),
+            volume("Installer", "/Volumes/Installer", free: 0, image: true),
+            volume("Disc", "/Volumes/Disc", free: 1, writable: false),
+            volume("Time Machine", "/Volumes/TM", free: 5, backup: true),
+            volume("Simulator", "/private/var/run/x", free: 0),
+        ]
+        let items = HardwareAttention.items(for: facts, lowDiskPercent: 10)
+        XCTAssertEqual(items.map(\.isCritical), [false, true])
+        XCTAssertTrue(items[0].title.contains("Low"))
+        XCTAssertTrue(items[1].title.contains("Full"))
+        facts.volumes = [volume("Startup", "/", free: 20, writable: false, usable: 60)]
+        XCTAssertEqual(HardwareAttention.items(for: facts, lowDiskPercent: 10).count, 1)
+    }
+
+    func testAttentionListsBatteryAndPortWarningsButNotNotices() {
+        var facts = HardwareFacts()
+        facts.battery = HardwareFacts.Battery(
+            cycleCount: 1000, healthPercent: 74, designCapacitymAh: nil, maxCapacitymAh: nil,
+            condition: "x", chargePercent: 50, isHealthy: false)
+        facts.ports = [
+            HardwareFacts.PortSummary(
+                nodeID: "ports/1", title: "USB-C 1", systemImage: "bolt", isConnected: true,
+                headline: "Drive", lines: [],
+                findings: [
+                    PortFinding(id: "a", severity: .notice, title: "Slow cable", detail: ""),
+                    PortFinding(id: "b", severity: .warning, title: "Blocked", detail: "d"),
+                ], isCharging: false)
+        ]
+        let items = HardwareAttention.items(for: facts, lowDiskPercent: 10)
+        XCTAssertEqual(items.map(\.nodeID), ["power", "ports/1"])
+        XCTAssertEqual(items.last?.title, "USB-C 1: Blocked")
+        facts.battery?.isHealthy = true
+        facts.ports = nil
+        XCTAssertTrue(HardwareAttention.items(for: facts, lowDiskPercent: 10).isEmpty)
+    }
+
+    // MARK: - This Mac
+
+    func testResolutionReadsPlainly() {
+        func short(_ text: String) -> String? {
+            HardwareFacts.Display(
+                name: "", pixelWidth: 0, pixelHeight: 0, resolution: text, isMain: true,
+                isBuiltIn: false
+            ).shortResolution
+        }
+        XCTAssertEqual(short("3008 x 1692 @ 60.00Hz"), "3008 x 1692 at 60 Hz")
+        XCTAssertEqual(short("1920 x 1080 @ 59.94Hz"), "1920 x 1080 at 59.94 Hz")
+        XCTAssertEqual(short("1512 x 982"), "1512 x 982")
+    }
+
+    func testSymbolMatchesTheMac() {
+        XCTAssertEqual(HardwareInventory.symbol(forProduct: "MacBook Pro (14-inch)"), "macbook")
+        XCTAssertEqual(HardwareInventory.symbol(forProduct: "Mac Studio"), "macstudio")
+        XCTAssertEqual(HardwareInventory.symbol(forProduct: "Mac mini (2024)"), "macmini")
+        XCTAssertEqual(HardwareInventory.symbol(forProduct: "iMac"), "desktopcomputer")
+    }
+
+    func testDesktopSensorsAreNotCalledBattery() {
+        let sensors = [
+            SMCReader.SensorReading(key: "TB0T", celsius: 30, group: SMCReader.groupBattery),
+            SMCReader.SensorReading(key: "Tp01", celsius: 40, group: SMCReader.groupCPUPCores),
+        ]
+        let desktop = SensorInventoryReader.relabelled((sensors, []), hasBattery: false).sensors
+        XCTAssertEqual(desktop.map(\.group), [SMCReader.groupOther, SMCReader.groupCPUPCores])
+        XCTAssertEqual(desktop.map(\.key), ["TB0T", "Tp01"])
+        let laptop = SensorInventoryReader.relabelled((sensors, []), hasBattery: true).sensors
+        XCTAssertEqual(laptop, sensors)
+    }
+
+    func testRawNamesReadAsWords() {
+        XCTAssertEqual(HardwareLabel.title(forName: "Wi-Fi"), "Wi-Fi")
+        XCTAssertEqual(HardwareLabel.label(forKey: "IPv4"), "IPv4")
+        XCTAssertEqual(HardwareLabel.label(forKey: "AC Power"), "AC power")
+        XCTAssertEqual(HardwareLabel.title(forName: "spcardreader"), "SD card reader")
+        let memory = SystemProfilerNodes.nodes(
+            from: [["dimm_type": "LPDDR5"]], parentID: "memory", dataType: "SPMemoryDataType",
+            systemImage: "memorychip")
+        XCTAssertEqual(memory.first?.title, "Memory chips")
+        // Several are still told apart by number.
+        let modules = SystemProfilerNodes.nodes(
+            from: [["dimm_type": "a"], ["dimm_type": "b"]], parentID: "memory",
+            dataType: "SPMemoryDataType", systemImage: "memorychip")
+        XCTAssertEqual(modules.map(\.title), ["Item 1", "Item 2"])
+    }
+
+    func testConnectedNetworksAndUserVolumesComeFirst() {
+        let networks: [[String: Any]] = [
+            ["_name": "A", "interface": "en8"],
+            ["_name": "B", "interface": "en0", "IPv4": ["Addresses": ["10.0.0.2"]]],
+        ]
+        let nodes = SystemProfilerNodes.nodes(
+            from: SystemProfilerNodes.ordered(networks, dataType: "SPNetworkDataType"),
+            parentID: "network", dataType: "SPNetworkDataType", systemImage: "network")
+        XCTAssertEqual(nodes.map(\.title), ["B", "A"])
+        XCTAssertEqual(nodes.map(\.subtitle), ["Connected", "Not connected"])
+        let volumes: [[String: Any]] = [
+            ["_name": "Sim", "mount_point": "/private/x"],
+            ["_name": "Ext", "mount_point": "/Volumes/E"],
+            ["_name": "HD", "mount_point": "/"],
+        ]
+        XCTAssertEqual(
+            SystemProfilerNodes.ordered(volumes, dataType: "SPStorageDataType")
+                .compactMap { $0["_name"] as? String }, ["HD", "Ext", "Sim"])
+    }
+
+    // MARK: - Search and identifiers
+
+    func testSearchIgnoresHyphensAndTakesWordsInAnyOrder() {
+        let card = HardwareNode(
+            id: "wifi/0", title: "Wi-Fi (en1)", systemImage: "wifi",
+            properties: [HardwareProperty("Channel", "40"), HardwareProperty("Noise", "-86 dBm")])
+        let section = HardwareSection(
+            id: "wifi", title: "Wi-Fi", systemImage: "wifi",
+            root: HardwareNode(id: "wifi", title: "Wi-Fi", systemImage: "wifi", children: [card]))
+        XCTAssertEqual(HardwareSearch.results(in: [section], query: "wifi").first?.node.id, "wifi")
+        for query in ["wifi channel", "channel wi-fi"] {
+            let hits = HardwareSearch.results(in: [section], query: query)
+            XCTAssertEqual(hits.map(\.node.id), ["wifi/0"], query)
+            XCTAssertEqual(hits.first?.matchedProperties.map(\.label), ["Channel"], query)
+        }
+        XCTAssertTrue(HardwareSearch.results(in: [section], query: "wifi battery").isEmpty)
+    }
+
+    func testSearchPutsThePageBeforeTheThings() {
+        func section(_ id: String, _ title: String, child: String) -> HardwareSection {
+            HardwareSection(
+                id: id, title: title, systemImage: "x",
+                root: HardwareNode(
+                    id: id, title: title, systemImage: "x",
+                    children: [HardwareNode(id: "\(id)/0", title: child, systemImage: "x")]))
+        }
+        let sections = [
+            section("processor", "Processor", child: "Apple M1 Ultra"),
+            section("graphics", "Graphics", child: "Apple M1 Ultra"),
+            section("storage", "Storage", child: "APPLE SSD"),
+            section("sensors", "Sensors", child: "CPU die (P cores)"),
+            section("sensors2", "Sensors", child: "SSD"),
+            section("network", "Network", child: "Wi-Fi"),
+            section("wifi", "Wi-Fi", child: "Wi-Fi (en1)"),
+        ]
+        for (query, first) in [
+            ("wifi", "wifi"), ("cpu", "processor"), ("GPU", "graphics"), ("ssd", "storage"),
+        ] {
+            XCTAssertEqual(
+                HardwareSearch.results(in: sections, query: query).first?.node.id, first, query)
+        }
+        XCTAssertTrue(HardwareSearch.highlights("Channel 40", query: "wifi channel"))
+        XCTAssertFalse(HardwareSearch.highlights("Noise", query: "wifi channel"))
+    }
+
+    // MARK: - Leaving identifiers out
+
+    /// A Mac nobody renamed, on a network with every kind of address.
+    private func identifyingSnapshot() -> HardwareSnapshot {
+        let node = HardwareNode(
+            id: "x/EXAMPLE12345", title: "Mac Studio", subtitle: "//sam@nas.example/Films",
+            systemImage: "printer",
+            properties: [
+                HardwareProperty("Serial number", "EXAMPLE12345"),
+                HardwareProperty("Cable serial number", "CBL00112233"),
+                HardwareProperty("Computer name", "Mac Studio"),
+                HardwareProperty("Model", "Mac Studio, Mac13,2"),
+                HardwareProperty("Firmware version", "24.2.643.5970"),
+                HardwareProperty("Driver version", "10.15.7"),
+                HardwareProperty("Other version", "5.10.1.2"),
+                HardwareProperty("Built", "Oct 13 20:54:01"),
+                HardwareProperty("Network", "SamsHouse"),
+                HardwareProperty("DNS servers", "81.2.69.160"),
+                HardwareProperty("Domain", "home.example"),
+                HardwareProperty("Queue", "ipp://printer.example/EXAMPLE12345"),
+                HardwareProperty("Seen", "02:00:5e:10:00:01 at 192.168.1.1, 10.0.0.7, 2001:db8::7"),
+                HardwareProperty("Printer", "HP02005E1000AB"),
+                HardwareProperty("Website", "https://www.apple.com/mac"),
+                HardwareProperty("Volume UUID", "00000000-1111-4222-8333-444444444444"),
+                HardwareProperty("Path", "/Users/sam/Library"),
+            ])
+        var facts = HardwareFacts()
+        facts.productName = "Mac Studio"
+        facts.serialNumber = "EXAMPLE12345"
+        facts.bootTime = Date(timeIntervalSince1970: 1_000)
+        facts.volumes = [volume("Films", "/Volumes/EXAMPLE12345", free: 5)]
+        facts.ports = [
+            HardwareFacts.PortSummary(
+                nodeID: "x/EXAMPLE12345", title: "USB-C 1", systemImage: "x", isConnected: true,
+                headline: "Drive CBL00112233", lines: [], findings: [], isCharging: false)
+        ]
+        return HardwareSnapshot(
+            sections: [
+                HardwareSection(id: "x", title: "X", systemImage: "x", root: node, facts: facts)
+            ], capturedAt: Date(timeIntervalSince1970: 0))
+    }
+
+    func testRedactionRemovesIdentifiersAndKeepsTheRest() throws {
+        let snapshot = identifyingSnapshot()
+        let redacted = HardwarePrivacy.redacted(snapshot)
+        let report = HardwareReport.text(for: redacted)
+        let json = String(decoding: try HardwareReport.json(for: redacted), as: UTF8.self)
+        for text in [report, json] {
+            for secret in [
+                "EXAMPLE12345", "CBL00112233", "sam@", "/sam", "nas.example", "192.168",
+                "10.0.0.7",
+                "02:00", "4222-8333", "02005E1000AB", "2001:db8", "SamsHouse", "81.2.69.160",
+                "home.example",
+                "printer.example",
+            ] {
+                XCTAssertFalse(text.contains(secret), secret)
+            }
+        }
+        for kept in [
+            "Mac Studio, Mac13,2", "24.2.643.5970", "10.15.7", "5.10.1.2", "20:54:01",
+            "Library", "https://www.apple.com/mac",
+        ] {
+            XCTAssertTrue(report.contains(kept), kept)
+        }
+        XCTAssertTrue(redacted.sections[0].root.subtitle?.hasSuffix("/Films") == true)
+        let facts = redacted.sections[0].facts
+        XCTAssertEqual(facts.productName, "Mac Studio")
+        XCTAssertEqual(facts.bootTime, snapshot.sections[0].facts.bootTime)
+        // Links between the facts and the pages still match.
+        XCTAssertEqual(facts.ports?.first?.nodeID, redacted.sections[0].root.id)
+        // The full report is unchanged.
+        XCTAssertTrue(HardwareReport.text(for: snapshot).contains("EXAMPLE12345"))
+    }
+
+    func testAnItemCopiedAloneLosesWhatTheInventoryKnows() {
+        let snapshot = identifyingSnapshot()
+        let item = HardwareNode(id: "y", title: "Drive CBL00112233", systemImage: "x")
+        XCTAssertFalse(
+            HardwarePrivacy.redacted(item, in: snapshot.sections).title.contains("CBL"))
+    }
+
+    // MARK: - Facts behind the warnings
+
+    func testBatteryVerdictComesFromMacOS() {
+        func verdict(_ health: String?) -> Bool? {
+            HardwareInventory.powerFacts([
+                "SPPowerDataType": [
+                    ["sppower_battery_health_info": ["sppower_battery_health": health as Any]]
+                ]
+            ]).batteryNeedsService
+        }
+        XCTAssertEqual(verdict("Good"), false)
+        XCTAssertEqual(verdict("Service Recommended"), true)
+        XCTAssertNil(verdict("Something new"))
+        var facts = HardwareFacts()
+        facts.battery = HardwareFacts.Battery(
+            cycleCount: nil, healthPercent: 74, designCapacitymAh: nil, maxCapacitymAh: nil,
+            condition: nil, chargePercent: nil, isHealthy: true)
+        facts.batteryNeedsService = true
+        XCTAssertEqual(HardwareAttention.items(for: facts, lowDiskPercent: 10).count, 1)
+    }
+
+    func testVolumesInOneContainerShowOnceAndTwinDisksTwice() {
+        var facts = HardwareFacts()
+        facts.volumes = [
+            volume("HD", "/", free: 300, container: "disk3"),
+            volume("Data", "/System/Volumes/Data", free: 300, container: "disk3"),
+            volume("A", "/Volumes/A", free: 0, container: "disk5"),
+            volume("B", "/Volumes/B", free: 0, container: "disk6"),
+        ]
+        XCTAssertEqual(facts.overviewVolumes.map(\.name), ["HD", "A", "B"])
+        // More disks than the overview lists are still judged.
+        facts.volumes = (0..<9).map { volume("V\($0)", "/Volumes/\($0)", free: 1) }
+        XCTAssertEqual(facts.overviewVolumes.count, 6)
+        XCTAssertEqual(HardwareAttention.items(for: facts, lowDiskPercent: 10).count, 9)
+    }
+
+    func testConnectedNeedsAnAddressTheNetworkGave() {
+        func first(_ item: [String: Any]) -> String? {
+            SystemProfilerNodes.nodes(
+                from: [item.merging(["interface": "en0"]) { $1 }], parentID: "n",
+                dataType: "SPNetworkDataType", systemImage: "x"
+            ).first?.subtitle
+        }
+        XCTAssertEqual(first(["IPv6": ["Addresses": ["2001:db8::1"]]]), "Connected")
+        XCTAssertEqual(first(["IPv6": ["Addresses": ["fe80::1"]]]), "Not connected")
+        XCTAssertEqual(first(["IPv4": ["Addresses": ["169.254.3.4"]]]), "Not connected")
+    }
+
     func testReportTextListsGroupsAndChildren() throws {
         let storage = HardwareInventory.capture(
             try XCTUnwrap(HardwareInventory.spec(withID: "storage")), runner: FixtureRunner())
@@ -290,7 +587,7 @@ final class HardwareExplorerTests: XCTestCase {
             sections: [storage], capturedAt: Date(timeIntervalSince1970: 0))
         let text = HardwareReport.text(for: snapshot)
         XCTAssertTrue(text.contains("== Storage =="))
-        XCTAssertTrue(text.contains("Macintosh HD - Data (APFS)"))
+        XCTAssertTrue(text.contains("Macintosh HD - Data ("))
         XCTAssertTrue(text.contains("[Physical drive]"))
         XCTAssertTrue(text.contains("Device name: APPLE SSD AP0512Z"))
         let json = try HardwareReport.json(for: snapshot)

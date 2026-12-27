@@ -8,6 +8,24 @@ public struct HardwareProperty: Hashable, Sendable, Codable {
     public var label: String
     public var value: String
     public var group: String?
+    /// The value names one particular machine, person or network. Decided from
+    /// the English label, so it holds in every language. Not saved.
+    public private(set) var isIdentifier = false
+    /// An identifier nobody needs at a glance (a serial number, a unique ID),
+    /// covered on screen until asked for.
+    public private(set) var isCovered = false
+
+    private enum CodingKeys: String, CodingKey { case label, value, group }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.label == rhs.label && lhs.value == rhs.value && lhs.group == rhs.group
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(label)
+        hasher.combine(value)
+        hasher.combine(group)
+    }
 
     /// `label` and `group` are always drawn from a small fixed vocabulary of
     /// field names, never from device data, so translating them here catches
@@ -18,6 +36,8 @@ public struct HardwareProperty: Hashable, Sendable, Codable {
         self.label = t(label)
         self.value = value
         self.group = group
+        isIdentifier = HardwarePrivacy.isIdentifier(englishLabel: label)
+        isCovered = HardwarePrivacy.isCovered(englishLabel: label)
     }
 }
 
@@ -102,9 +122,10 @@ public struct HardwareNode: Identifiable, Hashable, Sendable, Codable {
 
 extension HardwareProperty {
     public func matches(_ needle: String) -> Bool {
-        label.localizedCaseInsensitiveContains(needle)
-            || value.localizedCaseInsensitiveContains(needle)
-            || (group?.localizedCaseInsensitiveContains(needle) ?? false)
+        let folded = HardwareSearch.fold(needle)
+        return [label, value, group ?? ""].contains {
+            HardwareSearch.fold($0).contains(folded)
+        }
     }
 }
 
@@ -118,10 +139,26 @@ public struct HardwareFacts: Hashable, Sendable, Codable {
         public var capacityBytes: UInt64
         public var freeBytes: UInt64?
         public var isInternal: Bool?
+        /// Free space counting what macOS can clear when it is needed, as the
+        /// alerts and the Dashboard do. Read for the startup disk only.
+        public var usableBytes: UInt64?
+        /// Disk images and read-only volumes are full by design.
+        public var isDiskImage: Bool?
+        /// A Time Machine disk, which fills up by design.
+        public var isBackup: Bool?
+        /// The APFS container ("disk3") whose space it shares.
+        public var container: String?
+        public var isWritable: Bool?
         public init(
             name: String, mountPoint: String?, capacityBytes: UInt64, freeBytes: UInt64?,
-            isInternal: Bool?
+            isInternal: Bool?, usableBytes: UInt64? = nil, isDiskImage: Bool? = nil,
+            isWritable: Bool? = nil, isBackup: Bool? = nil, container: String? = nil
         ) {
+            self.isBackup = isBackup
+            self.container = container
+            self.usableBytes = usableBytes
+            self.isDiskImage = isDiskImage
+            self.isWritable = isWritable
             self.name = name
             self.mountPoint = mountPoint
             self.capacityBytes = capacityBytes
@@ -157,10 +194,14 @@ public struct HardwareFacts: Hashable, Sendable, Codable {
         public var maxCapacitymAh: Int?
         public var condition: String?
         public var chargePercent: Double?
+        /// False when the battery's own gauge asks for service.
+        public var isHealthy: Bool?
         public init(
             cycleCount: Int?, healthPercent: Double?, designCapacitymAh: Int?,
-            maxCapacitymAh: Int?, condition: String?, chargePercent: Double?
+            maxCapacitymAh: Int?, condition: String?, chargePercent: Double?,
+            isHealthy: Bool? = nil
         ) {
+            self.isHealthy = isHealthy
             self.cycleCount = cycleCount
             self.healthPercent = healthPercent
             self.designCapacitymAh = designCapacitymAh
@@ -224,6 +265,9 @@ public struct HardwareFacts: Hashable, Sendable, Codable {
     public var volumes: [Volume]?
     public var displays: [Display]?
     public var battery: Battery?
+    /// macOS's own verdict on the battery, which is stricter than the gauge's
+    /// failure flag.
+    public var batteryNeedsService: Bool?
     public var osVersion: String?
     public var kernelVersion: String?
     public var bootTime: Date?
@@ -259,6 +303,7 @@ public struct HardwareFacts: Hashable, Sendable, Codable {
         if let v = other.volumes { volumes = v }
         if let v = other.displays { displays = v }
         if let v = other.battery { battery = v }
+        if let v = other.batteryNeedsService { batteryNeedsService = v }
         if let v = other.osVersion { osVersion = v }
         if let v = other.kernelVersion { kernelVersion = v }
         if let v = other.bootTime { bootTime = v }
@@ -357,32 +402,83 @@ public enum HardwareSearch {
         for section in sections {
             walk(section.root, path: [], section: section, needle: needle, into: &hits)
         }
-        hits.sort { lhs, rhs in
-            if lhs.score != rhs.score { return lhs.score > rhs.score }
-            return lhs.node.title.localizedCaseInsensitiveCompare(rhs.node.title)
-                == .orderedAscending
+        // Equal matches keep the inventory's order: this Mac before what is
+        // plugged into it.
+        let ranked = hits.enumerated().sorted {
+            ($1.element.score, $0.offset) < ($0.element.score, $1.offset)
         }
-        return Array(hits.prefix(limit))
+        return ranked.prefix(limit).map(\.element)
+    }
+
+    /// What people type for a section that has another name.
+    private static let aliases = [
+        "processor": ["cpu", "chip", "soc"], "graphics": ["gpu"], "memory": ["ram"],
+        "storage": ["ssd", "disk", "disks", "drive", "drives"], "displays": ["monitor", "screen"],
+        "power": ["battery", "charger"], "ports": ["usb", "usbc"], "software": ["macos"],
+    ]
+
+    /// Whether `text` holds the query, or for several words any one of them.
+    public static func highlights(_ text: String, query: String) -> Bool {
+        let folded = fold(query.trimmingCharacters(in: .whitespaces))
+        guard !folded.isEmpty else { return false }
+        let text = fold(text)
+        return text.contains(folded)
+            || folded.split(separator: " ").contains { $0.count > 1 && text.contains($0) }
+    }
+
+    /// Lowercased without accents or hyphens, so "wifi" finds "Wi-Fi".
+    static func fold(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .replacingOccurrences(of: "-", with: "")
     }
 
     private static func walk(
         _ node: HardwareNode, path: [String], section: HardwareSection, needle: String,
         into hits: inout [HardwareSearchHit]
     ) {
-        let matched = node.properties.filter { $0.matches(needle) }
-        var score = 0
-        if node.title.localizedCaseInsensitiveContains(needle) {
-            score = node.title.lowercased().hasPrefix(needle.lowercased()) ? 100 : 80
-        } else if node.subtitle?.localizedCaseInsensitiveContains(needle) == true {
-            score = 60
-        } else if matched.contains(where: { $0.label.localizedCaseInsensitiveContains(needle) }) {
-            score = 40
-        } else if !matched.isEmpty {
-            score = 20
+        let folded = fold(needle)
+        let words = folded.split(separator: " ").map(String.init)
+        let title = fold(node.title)
+        let subtitle = node.subtitle.map(fold) ?? ""
+        var matched = node.properties.filter { fold($0.label).contains(folded) }
+        let labelHit = !matched.isEmpty
+        matched += node.properties.filter {
+            !fold($0.label).contains(folded)
+                && (fold($0.value).contains(folded) || fold($0.group ?? "").contains(folded))
         }
         // The section root is a container, not a thing; only list it on a
         // title match so "usb" still finds the USB section.
         let isRoot = node.id == section.id
+        var score = 0
+        if title.contains(folded) {
+            score = title == folded ? 110 : (title.hasPrefix(folded) ? 100 : 80)
+            // "wifi" means the Wi-Fi page before the network service.
+            if isRoot, title == folded { score = 120 }
+        } else if isRoot, aliases[section.id]?.contains(folded) == true {
+            score = 120
+        } else if subtitle.contains(folded) {
+            score = 60
+        } else if labelHit {
+            score = 40
+        } else if !matched.isEmpty {
+            score = 20
+        } else if words.count > 1 {
+            // "wifi channel": every word somewhere on the thing or its path,
+            // and at least one on the thing itself.
+            let place = ([title, subtitle] + path.map(fold)).joined(separator: " ")
+            matched = node.properties.filter { property in
+                let text = fold(property.label + " " + property.value)
+                return words.allSatisfy { place.contains($0) || text.contains($0) }
+                    && words.contains { text.contains($0) }
+            }
+            if !matched.isEmpty {
+                score = 50
+            } else if words.allSatisfy({ place.contains($0) }),
+                words.contains(where: { title.contains($0) || subtitle.contains($0) })
+            {
+                score = 55
+            }
+        }
         if score > 0, !isRoot || score >= 80 {
             hits.append(
                 HardwareSearchHit(

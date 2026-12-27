@@ -38,7 +38,7 @@ public enum HardwareLabel {
     /// An item's `_name` when it is a key-like token ("hardware_overview")
     /// rather than a real name ("USB 3.1 Bus").
     public static func title(forName name: String) -> String {
-        if let known = nameOverrides[name] { return known }
+        if let known = nameOverrides[name] { return t(known) }
         guard isKeyLike(name) else { return name }
         return sentence(words(in: name))
     }
@@ -268,6 +268,9 @@ public enum HardwareLabel {
     ]
 
     static let keyOverrides: [String: String] = [
+        // Group names that the word splitter would break up ("I pv 4").
+        "IPv4": "IPv4", "IPv6": "IPv6", "AC Power": "AC power",
+        "Battery Power": "Battery power", "UPS Power": "UPS power",
         // Hardware overview
         "machine_model": "Model identifier", "machine_name": "Model",
         "model_number": "Model number",
@@ -357,6 +360,7 @@ public enum HardwareLabel {
         "GPUSwitch": "GPU switching",
         // Storage
         "bsd_name": "BSD name", "file_system": "File system", "free_space_in_bytes": "Free",
+        "usable_space_in_bytes": "Available, including space macOS can clear",
         "size_in_bytes": "Capacity", "mount_point": "Mount point", "volume_uuid": "Volume UUID",
         "writable": "Writable", "ignore_ownership": "Ignore ownership",
         "physical_drive": "Physical drive", "device_name": "Device name",
@@ -512,7 +516,7 @@ public enum HardwareLabel {
     ]
 
     static let nameOverrides: [String: String] = [
-        "hardware_overview": "Hardware overview", "os_overview": "Operating system",
+        "hardware_overview": "System Information", "os_overview": "Operating system",
         "spbattery_information": "Battery", "sppower_information": "Power settings",
         "sppower_hwconfig_information": "Hardware configuration",
         "sppower_ac_charger_information": "Power adapter", "spairport_information": "Wi-Fi",
@@ -521,6 +525,12 @@ public enum HardwareLabel {
         "spairport_current_network_information": "Current network",
         "spairport_airport_other_local_wireless_networks": "Other local networks",
         "spusb_bus": "USB bus", "coreaudio_device": "Audio device",
+        // Real names that look like keys, and keys whose words say little.
+        "Wi-Fi": "Wi-Fi", "spcardreader": "SD card reader", "READERS": "Smart card readers",
+        "READERS_DRIVERS": "Smart card reader drivers",
+        "SMARTCARDS_DRIVERS": "Smart card drivers",
+        "AVAIL_SMARTCARDS_KEYCHAIN": "Available smart cards (keychain)",
+        "AVAIL_SMARTCARDS_TOKEN": "Available smart cards (token)",
     ]
 
     static let valueOverrides: [String: String] = [

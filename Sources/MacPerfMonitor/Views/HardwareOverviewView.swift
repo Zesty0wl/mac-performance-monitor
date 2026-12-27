@@ -8,92 +8,97 @@ import SwiftUI
 /// radios and buses, and the running software. Every card opens its section.
 struct HardwareOverviewView: View {
     @ObservedObject var model: HardwareExplorerModel
-    @EnvironmentObject private var sampler: SamplerModel
-    @EnvironmentObject private var appState: AppState
-    @StateObject private var sensorLive = SensorLiveStore()
-    @StateObject private var portPower = PortPowerLiveStore()
-    @Environment(\.colorScheme) private var colorScheme
-    /// The domain whose live per-sensor sheet is open, if any.
-    @State private var detailGroup: SensorDetailSelection?
+    /// The alerts' own limit, so this page and a warning never disagree.
+    @State private var lowDiskPercent = AlertSettings().config.lowDiskSpaceThresholdPercent
 
     private var facts: HardwareFacts { model.facts }
 
-    var body: some View {
-        ScrollView {
-            // Two columns whose rows share a height (every card stretches to
-            // its row) and sit top-aligned, so the page reads as a neat grid.
-            // One column when the pane is too narrow for two. The grid takes the
-            // whole pane, as every other tab does: it used to stop at 1240
-            // points, which left a gutter down the right of a wide window.
-            ViewThatFits(in: .horizontal) {
-                Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 16) {
-                    GridRow {
-                        cell(macCard)
-                        cell(socCard)
-                    }
-                    GridRow {
-                        cell(memoryCard)
-                        cell(storageCard)
-                    }
-                    GridRow {
-                        cell(displaysCard)
-                        cell(powerCard)
-                    }
-                    GridRow {
-                        cell(connectivityCard)
-                        cell(softwareCard)
-                    }
-                    GridRow {
-                        cell(portsCard)
-                            .gridCellColumns(2)
-                    }
-                    GridRow {
-                        cell(sensorsCard)
-                            .gridCellColumns(2)
-                    }
-                }
+    /// Two columns once each can be about a card wide.
+    static let twoColumnWidth: CGFloat = 780
 
+    var body: some View {
+        GeometryReader { proxy in
+            let wide = proxy.size.width >= Self.twoColumnWidth
+            // One structure for both widths, so the live cards keep their state
+            // when the window is resized.
+            let columns =
+                wide
+                ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+            ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    macCard
-                    socCard
-                    memoryCard
-                    storageCard
-                    displaysCard
-                    powerCard
-                    connectivityCard
-                    softwareCard
-                    portsCard
-                    sensorsCard
+                    attentionCard
+                    columns {
+                        macCard
+                        socCard
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    HardwarePortsCard(model: model, ports: facts.ports)
+                    columns {
+                        VStack(spacing: 16) {
+                            storageCard
+                            connectivityCard
+                        }
+                        VStack(spacing: 16) {
+                            displaysCard
+                            // A Mac without a battery has nothing to show here.
+                            if facts.battery != nil { batteryCard }
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    HardwareSensorsCard(
+                        model: model, capturedGroups: facts.sensorGroups,
+                        capturedFans: facts.fanRPMs)
                 }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .onAppear { lowDiskPercent = AlertSettings().config.lowDiskSpaceThresholdPercent }
     }
 
-    /// A grid cell: at least a card's width, and as tall as its row.
-    private func cell<Content: View>(_ content: Content) -> some View {
-        content
-            .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    // MARK: - Needs attention
+
+    @ViewBuilder
+    private var attentionCard: some View {
+        let items = HardwareAttention.items(
+            for: facts, lowDiskPercent: Double(lowDiskPercent))
+        if !items.isEmpty {
+            VStack(spacing: 8) {
+                ForEach(items) { item in
+                    HardwareAttentionRow(item: item) { model.selectedID = item.nodeID }
+                }
+            }
+        }
     }
 
     // MARK: - This Mac
 
     private var macCard: some View {
-        HardwarePanel("This Mac", systemImage: "macbook", action: { model.selectedID = "mac" }) {
+        HardwarePanel(
+            "This Mac", systemImage: HardwareInventory.macSymbol,
+            action: { model.selectedID = "mac" }
+        ) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(facts.productName ?? facts.modelIdentifier ?? t("Mac"))
                     .font(.title3.weight(.semibold))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
-                HardwareFactRows(rows: [
-                    ("Model identifier", facts.modelIdentifier),
-                    ("Chip", facts.chipName),
-                    ("Memory", facts.memoryBytes.map { ByteFormat.string($0, fractionDigits: 0) }),
-                    ("Serial number", facts.serialNumber),
-                    ("Metal", facts.metalSupport),
-                    ("macOS", facts.osVersion),
-                ])
+                HardwareFactRows(
+                    rows: [
+                        ("Model identifier", facts.modelIdentifier),
+                        ("macOS", facts.osVersion),
+                        (
+                            "Last boot",
+                            facts.bootTime.map {
+                                t(
+                                    "%1$@ (up %2$@)",
+                                    $0.formatted(date: .abbreviated, time: .shortened),
+                                    HardwareUptime.string(since: $0))
+                            }
+                        ),
+                        ("Secure boot", facts.secureBoot),
+                    ], hidden: facts.serialNumber.map { ("Serial number", $0) })
             }
         }
     }
@@ -104,31 +109,7 @@ struct HardwareOverviewView: View {
         HardwarePanel(
             "System on a chip", systemImage: "cpu", action: { model.selectedID = "processor" }
         ) {
-            SoCDiagram(facts: facts)
-        }
-    }
-
-    // MARK: - Memory
-
-    private var memoryCard: some View {
-        HardwarePanel("Memory", systemImage: "memorychip", action: { model.selectedID = "memory" })
-        {
-            VStack(alignment: .leading, spacing: 10) {
-                if let bytes = facts.memoryBytes {
-                    Text(ByteFormat.string(bytes, fractionDigits: 0))
-                        .font(.title2.weight(.semibold))
-                    HardwareCapacityBar(fraction: 1, tint: .purple)
-                        .frame(height: 10)
-                    Text("Unified memory, shared by the CPU, GPU and Neural Engine")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    pending
-                }
-                if let type = facts.memoryType {
-                    HardwareFactRows(rows: [("Type", type)])
-                }
-            }
+            SoCDiagram(facts: facts) { model.selectedID = $0 }
         }
     }
 
@@ -139,68 +120,18 @@ struct HardwareOverviewView: View {
             "Storage", systemImage: "internaldrive", action: { model.selectedID = "storage" }
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                let volumes = overviewVolumes
+                let volumes = facts.overviewVolumes
                 if volumes.isEmpty {
-                    pending
+                    HardwarePending(isRefreshing: model.isRefreshing)
                 } else {
                     ForEach(Array(volumes.enumerated()), id: \.offset) { _, volume in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(volume.name)
-                                    .font(.callout.weight(.medium))
-                                    .lineLimit(1)
-                                Spacer()
-                                Text(ByteFormat.string(volume.capacityBytes, fractionDigits: 0))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            let used = volume.freeBytes.map {
-                                volume.capacityBytes - min($0, volume.capacityBytes)
-                            }
-                            HardwareCapacityBar(
-                                fraction: used.map {
-                                    Double($0) / Double(max(volume.capacityBytes, 1))
-                                } ?? 0,
-                                tint: .blue
-                            )
-                            .frame(height: 8)
-                            if let free = volume.freeBytes {
-                                Text(t("%@ free", ByteFormat.string(free, fractionDigits: 1)))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                        VolumeRow(
+                            volume: volume,
+                            level: volume.spaceLevel(lowDiskPercent: Double(lowDiskPercent)))
                     }
                 }
             }
         }
-    }
-
-    /// Mounted user-facing volumes: the boot volume, the data volume that
-    /// backs it, and anything under /Volumes. Duplicated APFS volumes in the
-    /// same container report the same free space, so only the first of each
-    /// free-space figure is shown.
-    private var overviewVolumes: [HardwareFacts.Volume] {
-        guard let all = facts.volumes else { return [] }
-        func rank(_ mount: String) -> Int {
-            if mount == "/" { return 0 }
-            if mount.hasPrefix("/Volumes/") { return 1 }
-            if mount == "/System/Volumes/Data" { return 2 }
-            return 3
-        }
-        let visible = all.filter { rank($0.mountPoint ?? "") < 3 }
-            .sorted { rank($0.mountPoint ?? "") < rank($1.mountPoint ?? "") }
-        // Volumes in one APFS container report the same capacity and (to
-        // within a few MB) the same free space; show each container once.
-        var seen: [(UInt64, UInt64)] = []
-        var picked: [HardwareFacts.Volume] = []
-        for volume in visible {
-            let key = (volume.capacityBytes, (volume.freeBytes ?? 0) / (256 << 20))
-            if seen.contains(where: { $0 == key }) { continue }
-            seen.append(key)
-            picked.append(volume)
-        }
-        return Array(picked.prefix(6))
     }
 
     // MARK: - Displays
@@ -215,28 +146,35 @@ struct HardwareOverviewView: View {
                     }
                 }
             } else {
-                pending
+                HardwarePending(isRefreshing: model.isRefreshing)
             }
         }
     }
 
-    // MARK: - Power
+    // MARK: - Battery
 
-    private var powerCard: some View {
+    private var batteryCard: some View {
         HardwarePanel(
             "Battery", systemImage: "battery.100percent", action: { model.selectedID = "power" }
         ) {
             if let battery = facts.battery {
                 HStack(alignment: .center, spacing: 16) {
-                    HealthRing(fraction: (battery.healthPercent ?? 0) / 100)
-                        .frame(width: 72, height: 72)
+                    if let health = battery.healthPercent {
+                        HealthRing(fraction: health / 100)
+                            .frame(width: 72, height: 72)
+                    }
                     VStack(alignment: .leading, spacing: 4) {
                         if let health = battery.healthPercent {
                             Text(t("%@%% maximum capacity", "\(Int(health.rounded()))"))
                                 .font(.callout.weight(.medium))
                         }
                         HardwareFactRows(rows: [
-                            ("Condition", battery.condition),
+                            (
+                                "Condition",
+                                facts.batteryNeedsService.map {
+                                    $0 ? t("Service recommended") : t("Normal")
+                                } ?? battery.condition
+                            ),
                             ("Cycle count", battery.cycleCount.map { "\($0)" }),
                             ("Charge", battery.chargePercent.map { "\(Int($0.rounded()))%" }),
                             (
@@ -250,12 +188,6 @@ struct HardwareOverviewView: View {
                         ])
                     }
                 }
-            } else if model.section("power") != nil {
-                Text("No battery: this Mac runs on mains power.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } else {
-                pending
             }
         }
     }
@@ -284,47 +216,167 @@ struct HardwareOverviewView: View {
             ])
         }
     }
+}
 
-    // MARK: - Software
+/// "Reading…" while the inventory is being taken, then "Not reported".
+private struct HardwarePending: View {
+    let isRefreshing: Bool
 
-    private var softwareCard: some View {
-        HardwarePanel(
-            "Software", systemImage: "macwindow", action: { model.selectedID = "software" }
-        ) {
-            HardwareFactRows(rows: [
-                ("System", facts.osVersion),
-                ("Kernel", facts.kernelVersion),
-                (
-                    "Last boot",
-                    facts.bootTime.map { $0.formatted(date: .abbreviated, time: .shortened) }
-                ),
-                ("Uptime", facts.bootTime.map { HardwareUptime.string(since: $0) }),
-                ("Secure boot", facts.secureBoot),
-            ])
+    var body: some View {
+        HStack(spacing: 6) {
+            if isRefreshing {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            Text(isRefreshing ? "Reading\u{2026}" : "Not reported")
+                .font(.callout)
+                .foregroundStyle(.secondary)
         }
     }
+}
 
-    // MARK: - Ports
+/// One thing that needs attention, opening the page that explains it.
+private struct HardwareAttentionRow: View {
+    let item: HardwareAttention
+    let open: () -> Void
+    @State private var hovering = false
 
-    /// One tile per physical port: what is plugged in, the negotiated link,
-    /// the charger and cable, and any finding. The charging port's draw
-    /// follows the refresh cycle while the page is visible.
-    private var portsCard: some View {
+    var body: some View {
+        let tint: Color = item.isCritical ? .red : .orange
+        Button(action: open) {
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(tint)
+                    .accessibilityLabel(item.isCritical ? Text("Critical") : Text("Warning"))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .font(.callout.weight(.semibold))
+                    if !item.detail.isEmpty {
+                        Text(item.detail)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(tint.opacity(hovering ? 0.18 : 0.11))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A volume's name, room left, and a bar that changes colour when it is short.
+private struct VolumeRow: View {
+    let volume: HardwareFacts.Volume
+    let level: HardwareFacts.Volume.SpaceLevel?
+
+    var body: some View {
+        let free = volume.usableBytes ?? volume.freeBytes
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(volume.name)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Group {
+                    if let free {
+                        Text(
+                            t(
+                                "%1$@ available of %2$@",
+                                ByteFormat.string(free, fractionDigits: 1),
+                                ByteFormat.string(volume.capacityBytes, fractionDigits: 0)))
+                    } else {
+                        Text(ByteFormat.string(volume.capacityBytes, fractionDigits: 0))
+                    }
+                }
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+            }
+            if let free {
+                let used = volume.capacityBytes - min(free, volume.capacityBytes)
+                HardwareCapacityBar(
+                    fraction: Double(used) / Double(max(volume.capacityBytes, 1)), tint: tint
+                )
+                .frame(height: 8)
+                .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(
+            level == .critical
+                ? Text("Critical") : (level == .low ? Text("Warning") : Text(verbatim: "")))
+    }
+
+    private var tint: Color {
+        switch level {
+        case .critical: return .red
+        case .low: return .orange
+        case .fine, nil: return .blue
+        }
+    }
+}
+
+// MARK: - Ports
+
+/// What is plugged in, a tile each, then the free ports on one line. A view of
+/// its own so the charger's live draw redraws only this card.
+private struct HardwarePortsCard: View {
+    @ObservedObject var model: HardwareExplorerModel
+    let ports: [HardwareFacts.PortSummary]?
+    @EnvironmentObject private var sampler: SamplerModel
+    @EnvironmentObject private var appState: AppState
+    @StateObject private var portPower = PortPowerLiveStore()
+
+    private var isCharging: Bool { ports?.contains(where: \.isCharging) == true }
+
+    var body: some View {
         HardwarePanel(
             "Ports", systemImage: "cable.connector.horizontal",
             action: { model.selectedID = "ports" }
         ) {
-            if let ports = facts.ports, !ports.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    HardwareFlowLayout(spacing: 12, equalHeights: true) {
-                        ForEach(ports, id: \.nodeID) { port in
-                            PortTile(
-                                port: port,
-                                livePower: port.isCharging ? portPower.input?.wattsLabel : nil
-                            ) {
-                                model.selectedID = port.nodeID
+            if let ports, !ports.isEmpty {
+                let busy = ports.filter { $0.isConnected || !$0.findings.isEmpty }
+                let free = ports.filter { !$0.isConnected && $0.findings.isEmpty }
+                VStack(alignment: .leading, spacing: 12) {
+                    if !busy.isEmpty {
+                        HardwareTileGrid(minTileWidth: 210, spacing: 12) {
+                            ForEach(busy, id: \.nodeID) { port in
+                                PortTile(
+                                    port: port,
+                                    livePower: port.isCharging
+                                        ? portPower.input?.wattsLabel : nil
+                                ) {
+                                    model.selectedID = port.nodeID
+                                }
                             }
                         }
+                    }
+                    if !free.isEmpty {
+                        HardwareFlowLayout(spacing: 6) {
+                            Text("Nothing connected:")
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 3)
+                            ForEach(free, id: \.nodeID) { port in
+                                Button(port.title) { model.selectedID = port.nodeID }
+                                    .buttonStyle(.plain)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Capsule().fill(Color.primary.opacity(0.06)))
+                            }
+                        }
+                        .font(.callout)
                     }
                     Text(
                         "Numbered as macOS reports them, which may not match their order on the "
@@ -333,50 +385,63 @@ struct HardwareOverviewView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 }
-            } else if facts.ports != nil {
+            } else if ports != nil {
                 Text("This Mac's port drivers do not report per-port details.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } else {
-                pending
+                HardwarePending(isRefreshing: model.isRefreshing)
             }
         }
         .onReceive(sampler.liveTick) {
-            guard appState.mainWindowVisible,
-                facts.ports?.contains(where: \.isCharging) == true
-            else { return }
+            guard appState.mainWindowVisible, isCharging else { return }
             portPower.readIfDue()
         }
         .onAppear {
-            if facts.ports?.contains(where: \.isCharging) == true { portPower.readIfDue() }
+            if isCharging { portPower.readIfDue() }
         }
     }
+}
 
-    // MARK: - Sensors
+// MARK: - Sensors
 
-    /// Every temperature domain as a quarter-width chart block in the same
+/// A view of its own so a sensor sweep redraws only this card.
+private struct HardwareSensorsCard: View {
+    @ObservedObject var model: HardwareExplorerModel
+    /// From the inventory, shown until the first live sweep lands.
+    let capturedGroups: [HardwareFacts.SensorGroup]?
+    let capturedFans: [Int]?
+    @EnvironmentObject private var sampler: SamplerModel
+    @EnvironmentObject private var appState: AppState
+    @StateObject private var sensorLive = SensorLiveStore()
+    @Environment(\.colorScheme) private var colorScheme
+    /// The domain whose live per-sensor sheet is open, if any.
+    @State private var detailGroup: SensorDetailSelection?
+    @State private var columnCount = 4
+
+    /// Every temperature domain as a small chart block in the same
     /// style as the Processes tab's detail rail: a titled `MetricChart` of
     /// the domain's hottest sensor over a fixed five-minute window, live at
     /// the app's refresh cycle while this page is visible. Clicking a block
     /// opens a live sheet listing every individual sensor behind the figure.
-    private var sensorsCard: some View {
-        let groups = sensorLive.groups.isEmpty ? (facts.sensorGroups ?? []) : sensorLive.groups
-        let fans = sensorLive.groups.isEmpty ? (facts.fanRPMs ?? []) : sensorLive.fans
+    var body: some View {
+        let groups = sensorLive.groups.isEmpty ? (capturedGroups ?? []) : sensorLive.groups
+        let fans = sensorLive.groups.isEmpty ? (capturedFans ?? []) : sensorLive.fans
         return HardwarePanel(
             "Sensors", systemImage: "thermometer.medium", action: { model.selectedID = "sensors" }
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                if groups.isEmpty, facts.sensorGroups != nil {
+                if groups.isEmpty, capturedGroups != nil {
                     Text("No readable temperature sensors on this Mac.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 } else if groups.isEmpty {
-                    pending
+                    HardwarePending(isRefreshing: model.isRefreshing)
                 } else {
                     LazyVGrid(
                         columns: Array(
                             repeating: GridItem(.flexible(), spacing: 14, alignment: .top),
-                            count: 4),
+                            count: columnCount),
                         alignment: .leading, spacing: 14
                     ) {
                         ForEach(groups, id: \.name) { group in
@@ -435,6 +500,11 @@ struct HardwareOverviewView: View {
                 }
             }
         }
+        .onGeometryChange(for: Int.self) {
+            max(2, Int($0.size.width / 170))
+        } action: {
+            columnCount = $0
+        }
         .onReceive(sampler.liveTick) {
             guard appState.mainWindowVisible else { return }
             sensorLive.sweepIfDue(floor: detailGroup == nil ? 5 : 2)
@@ -458,18 +528,6 @@ struct HardwareOverviewView: View {
         case "Wireless": return "wifi"
         case "Voltage rails": return "bolt"
         default: return "thermometer.medium"
-        }
-    }
-
-    private var pending: some View {
-        HStack(spacing: 6) {
-            if model.isRefreshing {
-                ProgressView()
-                    .controlSize(.small)
-            }
-            Text(model.isRefreshing ? "Reading\u{2026}" : "Not reported")
-                .font(.callout)
-                .foregroundStyle(.secondary)
         }
     }
 }
@@ -778,6 +836,7 @@ private struct PortTile: View {
                     if port.isCharging {
                         Image(systemName: "bolt.fill")
                             .foregroundStyle(.green)
+                            .accessibilityLabel("Charging")
                             .help("Charging through this port")
                     }
                 }
@@ -806,8 +865,7 @@ private struct PortTile: View {
                 }
             }
             .padding(10)
-            .frame(width: 260, alignment: .topLeading)
-            .frame(maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Color.primary.opacity(hovering ? 0.08 : 0.04))
@@ -832,6 +890,10 @@ private struct HardwareFactRows: View {
     // itself; the value half is the device's own data (a String) and is
     // rendered verbatim.
     let rows: [(LocalizedStringKey, String?)]
+    /// A row whose value stays covered until clicked, so it is not shared in a
+    /// screenshot by accident.
+    var hidden: (LocalizedStringKey, String)? = nil
+    @State private var isRevealed = false
 
     var body: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 5) {
@@ -847,6 +909,17 @@ private struct HardwareFactRows: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                }
+            }
+            if let hidden {
+                GridRow {
+                    Text(hidden.0)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        if isRevealed { Text(hidden.1).textSelection(.enabled) }
+                        HardwareRevealButton(what: Text(hidden.0), isRevealed: $isRevealed)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -874,16 +947,26 @@ enum HardwareUptime {
 /// the GPU's cores, the Neural Engine, and the unified memory underneath.
 private struct SoCDiagram: View {
     let facts: HardwareFacts
+    /// Opens a section: the memory under the chip has one of its own.
+    let open: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let chip = facts.chipName {
+                Text(chip)
+                    .font(.title3.weight(.semibold))
+            }
             HardwareFlowLayout(spacing: 8, equalHeights: true) {
                 cpuBlock
                 gpuBlock
                 aneBlock
             }
-            memoryBlock
-            legend
+            Button {
+                open("memory")
+            } label: {
+                memoryBlock
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -953,6 +1036,9 @@ private struct SoCDiagram: View {
             Text(memoryText)
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            Image(systemName: "chevron.right")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -972,32 +1058,7 @@ private struct SoCDiagram: View {
             parts.append(ByteFormat.string(bytes, fractionDigits: 0))
         }
         if let type = facts.memoryType { parts.append(type) }
-        return parts.isEmpty ? "Reading\u{2026}" : parts.joined(separator: ", ")
-    }
-
-    private var legend: some View {
-        HardwareFlowLayout(spacing: 12) {
-            legendItem(.orange, "Performance core")
-            legendItem(.teal, "Efficiency core")
-            legendItem(.green, "GPU core")
-            legendItem(.pink, "Neural Engine core")
-            if let chip = facts.chipName {
-                Text(chip)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
-    }
-
-    private func legendItem(_ color: Color, _ text: String) -> some View {
-        HStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(color)
-                .frame(width: 9, height: 9)
-            Text(text)
-        }
+        return parts.isEmpty ? t("Reading\u{2026}") : parts.joined(separator: ", ")
     }
 }
 
@@ -1110,47 +1171,43 @@ private struct HealthRing: View {
     }
 }
 
-/// A display drawn to its aspect ratio, labelled with its resolution.
+/// A display drawn to its aspect ratio, with its name and resolution beside it.
 private struct DisplayGlyph: View {
     let display: HardwareFacts.Display
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        HStack(alignment: .top, spacing: 14) {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(Color.primary.opacity(0.08))
                 .overlay(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.3), lineWidth: 1.5)
                 )
-                .overlay(alignment: .topTrailing) {
-                    if display.isMain {
-                        Text("Main")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color.accentColor.opacity(0.2)))
-                            .padding(4)
-                    }
+                .frame(width: 110, height: 110 * aspect)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(display.name)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if display.pixelWidth > 0 {
+                    // Verbatim: a resolution takes no thousands separators.
+                    Text(t("%@ pixels", "\(display.pixelWidth) x \(display.pixelHeight)"))
                 }
-                .frame(width: 130, height: 130 * aspect)
-            Text(display.name)
-                .font(.callout.weight(.medium))
-                .lineLimit(1)
-            if display.pixelWidth > 0 {
-                Text("\(display.pixelWidth) x \(display.pixelHeight) pixels")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if let resolution = display.shortResolution {
+                    Text(t("Looks like %@", resolution))
+                }
+                Text(
+                    [
+                        display.isBuiltIn ? t("Built-in") : t("External"),
+                        display.isMain ? t("Main display") : nil,
+                    ].compactMap { $0 }.joined(separator: ", "))
             }
-            if let resolution = display.resolution {
-                Text(resolution)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Text(display.isBuiltIn ? "Built-in" : "External")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
-        .frame(width: 150, alignment: .leading)
+        .frame(width: 330, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private var aspect: CGFloat {

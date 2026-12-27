@@ -16,7 +16,13 @@ final class HardwareExplorerModel: ObservableObject {
 
     /// Completed sections in spec order. While a refresh runs, each section is
     /// replaced as its capture lands, so the page fills in progressively.
-    @Published private(set) var sections: [HardwareSection] = []
+    @Published private(set) var sections: [HardwareSection] = [] {
+        didSet { facts = mergedFacts() }
+    }
+    /// The sections' facts in one, kept so the overview need not merge them
+    /// for every card it draws.
+    private(set) var facts = HardwareFacts()
+    static let leaveOutIdentifiersKey = "hardwareReportLeaveOutIdentifiers"
     @Published private(set) var isRefreshing = false
     @Published private(set) var completed = 0
     @Published private(set) var capturedAt: Date?
@@ -38,23 +44,42 @@ final class HardwareExplorerModel: ObservableObject {
     /// The sections a plug event can change: the ports themselves, and the
     /// two `system_profiler` buses whose device lists follow them.
     static let portSectionIDs = ["ports", "usb", "thunderbolt"]
+    /// Disks fill and empty while the app runs, so they are read again when
+    /// the page is shown and their last reading is older than this.
+    static let storageMaxAge: TimeInterval = 60
+    private var storageReadAt: Date?
+    private var volumeObservers: [NSObjectProtocol] = []
 
     var total: Int { HardwareInventory.specs.count }
 
     /// Facts layered over the captured ones, for previewing the overview with
     /// a chip this Mac is not (the snapshot harness renders an Ultra with it).
-    @Published var previewFacts: HardwareFacts?
+    @Published var previewFacts: HardwareFacts? {
+        didSet { facts = mergedFacts() }
+    }
 
-    var facts: HardwareFacts {
+    private func mergedFacts() -> HardwareFacts {
         var merged = HardwareFacts()
         for section in sections { merged.merge(section.facts) }
         if let previewFacts { merged.merge(previewFacts) }
         return merged
     }
 
-    var snapshot: HardwareSnapshot? {
+    /// The inventory as it leaves the app, without identifiers when asked.
+    private var exportSnapshot: HardwareSnapshot? {
         guard let capturedAt else { return nil }
-        return HardwareSnapshot(sections: sections, capturedAt: capturedAt)
+        let snapshot = HardwareSnapshot(sections: sections, capturedAt: capturedAt)
+        return leavesOutIdentifiers ? HardwarePrivacy.redacted(snapshot) : snapshot
+    }
+
+    private var leavesOutIdentifiers: Bool {
+        UserDefaults.standard.bool(forKey: Self.leaveOutIdentifiersKey)
+    }
+
+    func copy(_ node: HardwareNode) {
+        copyToPasteboard(
+            HardwareReport.text(
+                for: leavesOutIdentifiers ? HardwarePrivacy.redacted(node, in: sections) : node))
     }
 
     var hits: [HardwareSearchHit] {
@@ -144,6 +169,7 @@ final class HardwareExplorerModel: ObservableObject {
             let runner = SystemProfilerRunner()
             let sections = specs.map { HardwareInventory.capture($0, runner: runner) }
             await MainActor.run {
+                if ids.contains("storage") { self.storageReadAt = Date() }
                 self.replace(sections, generation: current)
             }
         }
@@ -185,10 +211,39 @@ final class HardwareExplorerModel: ObservableObject {
             }
             portMonitor?.start()
         }
+        if volumeObservers.isEmpty {
+            // A disk mounts some seconds after its cable goes in.
+            volumeObservers = [
+                NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification,
+                NSWorkspace.didRenameVolumeNotification,
+            ].map { name in
+                NSWorkspace.shared.notificationCenter.addObserver(
+                    forName: name, object: nil, queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.storageReadAt = nil
+                        if self.isWatchingPorts { self.refreshStorageIfStale() }
+                    }
+                }
+            }
+        }
+        refreshStorageIfStale()
         if portsChangedWhileHidden {
             portsChangedWhileHidden = false
             refreshSections(Self.portSectionIDs)
         }
+    }
+
+    /// Read the disks again if the last reading is old. Called when the page
+    /// or its window is shown, so a disk that was cleared is not still
+    /// reported full.
+    func refreshStorageIfStale() {
+        guard capturedAt != nil, !isRefreshing,
+            storageReadAt.map({ Date().timeIntervalSince($0) > Self.storageMaxAge }) ?? true
+        else { return }
+        storageReadAt = Date()
+        refreshSections(["storage"])
     }
 
     private func merge(_ section: HardwareSection, generation: Int) {
@@ -210,6 +265,7 @@ final class HardwareExplorerModel: ObservableObject {
         guard generation == self.generation else { return }
         sections = snapshot.sections
         capturedAt = snapshot.capturedAt
+        storageReadAt = snapshot.capturedAt
         lastCaptureSeconds = Date().timeIntervalSince(started)
         completed = total
         isRefreshing = false
@@ -234,20 +290,23 @@ final class HardwareExplorerModel: ObservableObject {
     }
 
     func reportText() -> String {
-        guard let snapshot else { return "" }
+        guard let snapshot = exportSnapshot else { return "" }
         return HardwareReport.text(for: snapshot)
     }
 
     func reportJSON() -> Data? {
-        guard let snapshot else { return nil }
+        guard let snapshot = exportSnapshot else { return nil }
         return try? HardwareReport.json(for: snapshot)
     }
 
     /// Save the report through a panel; `json` picks the format.
     func saveReport(json: Bool) {
         let panel = NSSavePanel()
-        panel.title = json ? "Save Hardware JSON" : "Save Hardware Report"
-        panel.message = "Save this Mac's hardware inventory."
+        panel.title = json ? t("Save Hardware JSON") : t("Save Hardware Report")
+        panel.message =
+            leavesOutIdentifiers
+            ? t("Serial numbers, network names and addresses are left out. Device names are kept.")
+            : t("The report includes serial numbers, network names and addresses.")
         let stamp = DateFormatter()
         stamp.dateFormat = "yyyy-MM-dd"
         let model = facts.modelIdentifier?.replacingOccurrences(of: ",", with: "-") ?? "Mac"

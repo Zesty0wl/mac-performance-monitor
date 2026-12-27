@@ -40,6 +40,16 @@ title. Click a chart to list the processes that were busiest at that moment, and
 chart them. More charts fit on screen, live charts follow the app's refresh rate,
 and the main actions have keyboard shortcuts.
 
+## A Clearer Hardware Page
+
+- Low disk space, a battery that needs service and port faults are at the top.
+- Connected ports come first, with empty ones on a single line.
+- Sections with a few items show their details as soon as you open them.
+- Serial numbers and unique IDs stay covered until you click Show.
+- Export can leave out serial numbers, network names and addresses. Device names
+  are kept, and may include your name ("Sam's AirPods").
+- Press Command-F to search.
+
 ## Also
 
 - GPU use no longer drops to 0% by mistake when another monitoring app is

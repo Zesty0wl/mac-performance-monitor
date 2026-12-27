@@ -51,13 +51,32 @@ public final class SensorInventoryReader {
 
     public init() {}
 
+    /// Whether this Mac has a battery. It does not come and go.
+    private static let hasBattery = BatteryReader().read()?.isPresent ?? false
+
+    /// Desktop Macs report sensors under the battery's key names. They are
+    /// real readings of something else, so they go with the unidentified ones.
+    static func relabelled(
+        _ inventory: (sensors: [SMCReader.SensorReading], fans: [FanSample]),
+        hasBattery: Bool = SensorInventoryReader.hasBattery
+    ) -> (sensors: [SMCReader.SensorReading], fans: [FanSample]) {
+        guard !hasBattery else { return inventory }
+        let sensors = inventory.sensors.map { sensor in
+            guard sensor.group == SMCReader.groupBattery else { return sensor }
+            var moved = sensor
+            moved.group = SMCReader.groupOther
+            return moved
+        }
+        return (sensors, inventory.fans)
+    }
+
     /// Display-ordered groups with readings hottest first, fan speeds, and
     /// the individual named readings behind the groups. All empty on Macs
     /// with no readable SMC.
     public func read() -> (
         groups: [HardwareFacts.SensorGroup], fans: [Int], sensors: [SensorValue]
     ) {
-        let inventory = reader.sensorInventory()
+        let inventory = Self.relabelled(reader.sensorInventory())
         let facts = HardwareNativeReaders.sensorFacts(inventory)
         let sensors = inventory.sensors.map {
             SensorValue(key: $0.key, celsius: $0.celsius, group: $0.group)

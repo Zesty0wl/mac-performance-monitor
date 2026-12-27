@@ -1,4 +1,5 @@
 import Foundation
+import IOKit
 
 /// One area of the explorer and where its contents come from: `system_profiler`
 /// data types (run in parallel, each in its own process), a native reader, or
@@ -47,10 +48,22 @@ public enum HardwareInventory {
         return allSpecs.filter { $0.id != "usb" }
     }()
 
+    /// The symbol that looks like this Mac.
+    public static let macSymbol = symbol(
+        forProduct: HardwareNativeReaders.productName() ?? Sysctl.string("hw.model") ?? "")
+
+    static func symbol(forProduct name: String) -> String {
+        if name.hasPrefix("MacBook") { return "macbook" }
+        if name.hasPrefix("Mac Studio") { return "macstudio" }
+        if name.hasPrefix("Mac mini") { return "macmini" }
+        if name.hasPrefix("Mac Pro") { return "macpro.gen3" }
+        return "desktopcomputer"
+    }
+
     /// Every section this code knows how to read, shown or not.
     static let allSpecs: [HardwareSectionSpec] = [
         HardwareSectionSpec(
-            id: "mac", title: "Mac", systemImage: "macbook", dataTypes: ["SPHardwareDataType"],
+            id: "mac", title: "Mac", systemImage: macSymbol, dataTypes: ["SPHardwareDataType"],
             native: { HardwareNativeReaders.identity(parentID: $0, systemImage: $1) }),
         HardwareSectionSpec(
             id: "processor", title: "Processor", systemImage: "cpu",
@@ -71,11 +84,17 @@ public enum HardwareInventory {
             dataTypes: [
                 "SPNVMeDataType", "SPSerialATADataType", "SPStorageDataType",
                 "SPNetworkVolumeDataType",
-            ], facts: storageFacts),
+            ],
+            facts: {
+                storageFacts(
+                    $0, startupUsableBytes: BootVolumeReader().read()?.usableBytes,
+                    isBackup: BackupVolume.isBackup)
+            }),
         HardwareSectionSpec(
             id: "power", title: "Power and battery", systemImage: "battery.100percent",
             dataTypes: ["SPPowerDataType"],
-            native: { HardwareNativeReaders.battery(parentID: $0, systemImage: $1) }),
+            native: { HardwareNativeReaders.battery(parentID: $0, systemImage: $1) },
+            facts: powerFacts),
         HardwareSectionSpec(
             id: "sensors", title: "Sensors", systemImage: "thermometer.medium",
             native: { HardwareNativeReaders.sensors(parentID: $0, systemImage: $1) }),
@@ -177,7 +196,11 @@ public enum HardwareInventory {
             itemsByType[dataType] = items
             if !items.isEmpty { produced = true }
             root.children += SystemProfilerNodes.nodes(
-                from: items, parentID: spec.id, dataType: dataType, systemImage: spec.systemImage)
+                from: SystemProfilerNodes.ordered(
+                    items, dataType: dataType,
+                    startupUsableBytes: dataType == "SPStorageDataType"
+                        ? BootVolumeReader().read()?.usableBytes : nil), parentID: spec.id,
+                dataType: dataType, systemImage: spec.systemImage)
         }
         if !produced {
             for dataType in spec.fallbackDataTypes {
@@ -250,7 +273,10 @@ public enum HardwareInventory {
         return (width, height)
     }
 
-    @Sendable static func storageFacts(_ items: [String: [[String: Any]]]) -> HardwareFacts {
+    static func storageFacts(
+        _ items: [String: [[String: Any]]], startupUsableBytes: UInt64? = nil,
+        isBackup: (_ bsdName: String?, _ mountPoint: String?) -> Bool = { _, _ in false }
+    ) -> HardwareFacts {
         var facts = HardwareFacts()
         var volumes: [HardwareFacts.Volume] = []
         for volume in items["SPStorageDataType"] ?? [] {
@@ -258,14 +284,50 @@ public enum HardwareInventory {
                 continue
             }
             let drive = volume["physical_drive"] as? [String: Any]
+            let mount = volume["mount_point"] as? String
+            let bsdName = volume["bsd_name"] as? String
+            let isAPFS = (volume["file_system"] as? String)?.contains("APFS") == true
             volumes.append(
                 HardwareFacts.Volume(
                     name: volume["_name"] as? String ?? t("Volume"),
-                    mountPoint: volume["mount_point"] as? String, capacityBytes: capacity,
+                    mountPoint: mount, capacityBytes: capacity,
                     freeBytes: (volume["free_space_in_bytes"] as? NSNumber)?.uint64Value,
-                    isInternal: (drive?["is_internal_disk"] as? String).map { $0 == "yes" }))
+                    isInternal: (drive?["is_internal_disk"] as? String).map { $0 == "yes" },
+                    isDiskImage: (drive?["protocol"] as? String).map { $0 == "Disk Image" },
+                    isWritable: (volume["writable"] as? String).map { $0 == "yes" },
+                    isBackup: isBackup(bsdName, mount),
+                    container: isAPFS ? bsdName.flatMap(wholeDisk) : nil))
+        }
+        for index in volumes.indices
+        where ["/", "/System/Volumes/Data"].contains(volumes[index].mountPoint) {
+            volumes[index].usableBytes = startupUsableBytes
         }
         if !volumes.isEmpty { facts.volumes = volumes }
+        return facts
+    }
+
+    /// "disk3" of "disk3s1s1".
+    private static func wholeDisk(_ bsdName: String) -> String? {
+        bsdName.range(of: #"^disk\d+"#, options: .regularExpression).map { String(bsdName[$0]) }
+    }
+
+    /// macOS's own battery verdict. Only wordings known to be bad count, so an
+    /// unfamiliar one never raises a false alarm.
+    @Sendable static func powerFacts(_ items: [String: [[String: Any]]]) -> HardwareFacts {
+        var facts = HardwareFacts()
+        for item in items["SPPowerDataType"] ?? [] {
+            guard let health = item["sppower_battery_health_info"] as? [String: Any],
+                let verdict = (health["sppower_battery_health"] as? String)?.lowercased()
+            else { continue }
+            if ["good", "normal"].contains(verdict) {
+                facts.batteryNeedsService = false
+            } else if [
+                "fair", "poor", "service recommended", "service battery", "replace soon",
+                "replace now", "check battery",
+            ].contains(verdict) {
+                facts.batteryNeedsService = true
+            }
+        }
         return facts
     }
 
@@ -274,7 +336,6 @@ public enum HardwareInventory {
         guard let first = items["SPBluetoothDataType"]?.first else { return facts }
         var parts: [String] = []
         if let controller = first["controller_properties"] as? [String: Any] {
-            if let chipset = controller["controller_chipset"] as? String { parts.append(chipset) }
             if let state = controller["controller_state"] as? String {
                 parts.append(HardwareLabel.value(state, key: "controller_state") ?? state)
             }
@@ -319,5 +380,25 @@ public enum HardwareInventory {
             facts.secureBoot = secure
         }
         return facts
+    }
+}
+
+/// Whether a volume is a Time Machine disk: the APFS "Backup" role, or the
+/// folder older backups keep at the top of a Mac OS Extended disk.
+enum BackupVolume {
+    @Sendable static func isBackup(bsdName: String?, mountPoint: String?) -> Bool {
+        if let mountPoint,
+            FileManager.default.fileExists(atPath: mountPoint + "/Backups.backupdb")
+        {
+            return true
+        }
+        guard let bsdName, let matching = IOBSDNameMatching(kIOMainPortDefault, 0, bsdName)
+        else { return false }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        guard service != 0 else { return false }
+        defer { IOObjectRelease(service) }
+        let role = IORegistryEntryCreateCFProperty(
+            service, "Role" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+        return (role as? [String])?.contains("Backup") == true
     }
 }

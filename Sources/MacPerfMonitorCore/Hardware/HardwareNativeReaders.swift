@@ -18,6 +18,14 @@ enum HardwareNativeReaders {
 
     // MARK: - Device tree identity
 
+    /// "Mac Studio", "MacBook Pro (14-inch, Nov 2023)".
+    static func productName() -> String? {
+        let product = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/product")
+        guard product != 0 else { return nil }
+        defer { IOObjectRelease(product) }
+        return text(product, "product-name") ?? text(product, "product-description")
+    }
+
     static func identity(parentID: String, systemImage: String) -> Result {
         var result = Result()
         var properties: [HardwareProperty] = []
@@ -660,8 +668,10 @@ enum HardwareNativeReaders {
         var result = Result()
         guard let sample = BatteryReader().read(), sample.isPresent else { return result }
         var properties: [HardwareProperty] = []
-        let condition = sample.isHealthyCondition ? t("Normal") : t("Service recommended")
-        properties.append(HardwareProperty("Condition", condition))
+        // The gauge only knows a failure. Whether the battery is worn is
+        // macOS's verdict, listed beside this.
+        let condition = sample.isHealthyCondition ? nil : t("Service recommended")
+        if let condition { properties.append(HardwareProperty("Condition", condition)) }
         if let cycles = sample.cycleCount {
             properties.append(HardwareProperty("Cycle count", "\(cycles)"))
         }
@@ -739,14 +749,16 @@ enum HardwareNativeReaders {
         result.facts.battery = HardwareFacts.Battery(
             cycleCount: sample.cycleCount, healthPercent: sample.healthPercent,
             designCapacitymAh: sample.designCapacitymAh, maxCapacitymAh: sample.maxCapacitymAh,
-            condition: condition, chargePercent: sample.chargePercent)
+            condition: condition, chargePercent: sample.chargePercent,
+            isHealthy: sample.isHealthyCondition)
         result.nodes = [
             HardwareNode(
                 id: "\(parentID)/native/battery", title: t("Battery"),
-                subtitle: sample.healthPercent.map {
-                    t("%1$@%% capacity, %2$@", "\(Int($0.rounded()))", condition)
-                }
-                    ?? condition,
+                subtitle: [
+                    sample.healthPercent.map {
+                        t("%@%% maximum capacity", "\(Int($0.rounded()))")
+                    }, condition,
+                ].compactMap { $0 }.joined(separator: ", "),
                 systemImage: systemImage, properties: properties)
         ]
         return result
@@ -793,7 +805,7 @@ enum HardwareNativeReaders {
     /// every individual die sensor behind the headline figures.
     static func sensors(parentID: String, systemImage: String) -> Result {
         var result = Result()
-        let inventory = SMCReader().sensorInventory()
+        let inventory = SensorInventoryReader.relabelled(SMCReader().sensorInventory())
         let grouped = Dictionary(grouping: inventory.sensors, by: \.group)
         // Facts for the overview's heat strips: raw readings per group,
         // hottest first, in display order. Set even when empty so the

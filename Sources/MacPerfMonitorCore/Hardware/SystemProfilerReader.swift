@@ -74,8 +74,58 @@ public enum SystemProfilerNodes {
         items.enumerated().map { index, item in
             node(
                 from: item, id: "\(parentID)/\(dataType)/\(index)", dataType: dataType,
-                systemImage: systemImage, fallbackTitle: t("Item %@", "\(index + 1)"))
+                systemImage: systemImage,
+                fallbackTitle: (items.count == 1 ? soleTitles[dataType].map { t($0) } : nil)
+                    ?? t("Item %@", "\(index + 1)"))
         }
+    }
+
+    /// What a data type's only item is, when macOS gives it no name.
+    static let soleTitles: [String: String] = [
+        "SPMemoryDataType": "Memory chips", "SPBluetoothDataType": "Bluetooth controller",
+        "SPiBridgeDataType": "Startup security", "SPSecureElementDataType": "Secure Element",
+    ]
+
+    /// The volumes a person uses before the ones macOS mounts for itself, and
+    /// connected network services before idle ones. Otherwise as reported.
+    /// The startup volumes also gain the space macOS can clear when it needs
+    /// to, the figure the overview and the alerts use.
+    static func ordered(
+        _ items: [[String: Any]], dataType: String, startupUsableBytes: UInt64? = nil
+    ) -> [[String: Any]] {
+        func rank(_ item: [String: Any]) -> Int {
+            switch dataType {
+            case "SPStorageDataType":
+                let mount = item["mount_point"] as? String ?? ""
+                if mount == "/" { return 0 }
+                if mount.hasPrefix("/Volumes/") { return 1 }
+                return mount == "/System/Volumes/Data" ? 2 : 3
+            case "SPNetworkDataType": return isConnected(item) ? 0 : 1
+            default: return 0
+            }
+        }
+        return items.enumerated().sorted {
+            (rank($0.element), $0.offset) < (rank($1.element), $1.offset)
+        }.map { _, item in
+            guard let startupUsableBytes, let mount = item["mount_point"] as? String,
+                ["/", "/System/Volumes/Data"].contains(mount)
+            else { return item }
+            var item = item
+            item[usableKey] = NSNumber(value: startupUsableBytes)
+            return item
+        }
+    }
+
+    static let usableKey = "usable_space_in_bytes"
+
+    /// A network service with an address it was given, not one it made up.
+    private static func isConnected(_ item: [String: Any]) -> Bool {
+        func addresses(_ key: String) -> [String] {
+            (item[key] as? [String: Any])?["Addresses"] as? [String] ?? []
+        }
+        let v4 = addresses("IPv4") + (item["ip_address"] as? [String] ?? [])
+        return v4.contains { !$0.hasPrefix("169.254.") }
+            || addresses("IPv6").contains { !$0.lowercased().hasPrefix("fe80") }
     }
 
     public static func node(
@@ -113,7 +163,7 @@ public enum SystemProfilerNodes {
                 }
             }
         }
-        node.subtitle = subtitle(for: item)
+        node.subtitle = subtitle(for: item, dataType: dataType)
         return node
     }
 
@@ -183,7 +233,26 @@ public enum SystemProfilerNodes {
         }
     }
 
-    private static func subtitle(for item: [String: Any]) -> String? {
+    private static func subtitle(for item: [String: Any], dataType: String) -> String? {
+        if dataType == "SPNetworkDataType", item["interface"] != nil || item["hardware"] != nil {
+            return isConnected(item) ? t("Connected") : t("Not connected")
+        }
+        // A volume's room says more about it than its format.
+        if dataType == "SPStorageDataType",
+            let size = (item["size_in_bytes"] as? NSNumber)?.uint64Value,
+            let free = ((item[usableKey] ?? item["free_space_in_bytes"]) as? NSNumber)?.uint64Value
+        {
+            return t(
+                "%1$@ available of %2$@", ByteFormat.string(free, fractionDigits: 1),
+                ByteFormat.string(size, fractionDigits: 1))
+        }
+        // A file server's address carries the account name.
+        if dataType == "SPStorageDataType" || dataType == "SPNetworkVolumeDataType",
+            let source = item["spnetworkvolume_mntfromname"] as? String
+                ?? item["spnetworkvolume_fsmtnonname"] as? String
+        {
+            return source.hasPrefix("//") ? t("File server") : t("Mounted by macOS")
+        }
         for key in subtitleKeys {
             if let raw = item[key], let text = HardwareLabel.value(raw, key: key), !text.isEmpty,
                 text != (item["_name"] as? String)
