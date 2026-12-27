@@ -45,7 +45,6 @@ struct ProcessDeepDiveView: View {
 
     @EnvironmentObject private var helper: HelperManager
     @StateObject private var model = ProcessDeepDiveModel()
-    @ObservedObject private var catalog = CheckCatalogStore.shared
     @State private var revealed = 0
 
     var body: some View {
@@ -65,17 +64,13 @@ struct ProcessDeepDiveView: View {
         .onAppear(perform: start)
     }
 
-    /// Always-visible strip showing which catalog the checks come from — how many,
-    /// what version, and whether it's the signed server copy or the built-in fallback.
+    /// Always-visible strip showing how many checks the app ships and their version.
     private var catalogBar: some View {
         HStack(spacing: 6) {
-            Image(systemName: catalog.source == .server ? "checkmark.seal.fill" : "shippingbox")
-                .foregroundStyle(catalog.source == .server ? Color.green : Color.secondary)
-            Text(t("%@ checks", String(catalog.checkCount)))
+            Image(systemName: "shippingbox")
+            Text(t("%@ checks", String(CheckCatalog.builtIn.checks.count)))
             Text("·").foregroundStyle(.tertiary)
-            Text(t("catalog v%@", String(catalog.version)))
-            Text("·").foregroundStyle(.tertiary)
-            Text(catalog.source == .server ? "latest, from server" : "built-in")
+            Text(t("catalog v%@", String(CheckCatalog.builtIn.version)))
             Spacer()
         }
         .font(.caption).foregroundStyle(.secondary)

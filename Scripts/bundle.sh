@@ -98,9 +98,7 @@ if [[ ! -s "$INTENTS_METADATA" ]] \
 fi
 echo "Bundled App Intents metadata"
 
-# Bundled seed for the process glossary ("what is this process?"). The live,
-# frequently-updated copy is downloaded + verified from /glossary/ at runtime; this
-# is the offline/first-run fallback.
+# The process glossary ("what is this process?"). It changes only with an app update.
 cp Resources/glossary.json "$APP/Contents/Resources/glossary.json"
 
 # --- Privileged helper (LaunchDaemon) --------------------------------------

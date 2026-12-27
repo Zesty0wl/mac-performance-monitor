@@ -39,10 +39,9 @@ catalog-signing.pem
 # (real host + remote paths from the legacy rsync publish path) — never commit it.
 Scripts/deploy.env
 
-# NOTE: checks/ and glossary/ are now TRACKED. The signed manifest.json / glossary.json
-# and their .sig files are committed and served to clients from raw.githubusercontent.com
-# (see Scripts/publishChecks.sh, Scripts/publishGlossary.sh). The private signing key
-# (catalog-signing.pem, above) is never committed.
+# NOTE: checks/ and glossary/ are tracked only for versions up to 2.9.0, which download
+# them from raw.githubusercontent.com at launch. Later versions ship both in the app.
+# Leave them unchanged: those versions reject a file that does not match its signature.
 docs/reddit-post-macosapps.md
 
 # Compiled localization output (built from Localizations/Localizable.xcstrings)

@@ -67,9 +67,8 @@ build. Older releases may not receive the same fixes.
   Check them before sharing. Exports keep the original names and paths; they
   do not hide who or what the data describes.
 
-- Sparkle checks for and downloads updates. The app also downloads signed
-  checks and glossary content. Network tools contact the hosts or networks you
-  choose. Resolve Names in Open Files & Sockets asks your DNS server for the
+- Sparkle checks for and downloads updates. Network tools contact the hosts
+  or networks you choose. Resolve Names in Open Files & Sockets asks your DNS server for the
   names of the remote addresses a process is connected to, and only when you
   press it. These features do not upload your recorded performance history.
 

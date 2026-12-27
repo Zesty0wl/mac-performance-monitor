@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import GRDB
 import MacPerfMonitorCore
@@ -25,41 +24,6 @@ case "sample":
     runSample(arguments: Array(arguments.dropFirst(2)))
 case "scan":
     runScan(arguments: Array(arguments.dropFirst(2)))
-case "emit-checks":
-    // Emit the built-in diagnostic check catalog as JSON, so the publish script can
-    // seed the server manifest from the in-app pack without drift.
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    guard let data = try? encoder.encode(CheckCatalog.builtIn),
-        let json = String(data: data, encoding: .utf8)
-    else {
-        FileHandle.standardError.write(Data("failed to encode catalog\n".utf8))
-        exit(1)
-    }
-    print(json)
-case "verify-checks":
-    // verify-checks <manifest.json> <signature.b64> <pubkey.b64> — verify a catalog
-    // signature exactly as the client does (CryptoKit Ed25519), so the publish path
-    // can guarantee clients will accept what it ships.
-    let a = Array(arguments.dropFirst(2))
-    guard a.count == 3,
-        let manifestData = try? Data(contentsOf: URL(fileURLWithPath: a[0])),
-        let sigB64 = try? String(contentsOfFile: a[1], encoding: .utf8).trimmingCharacters(
-            in: .whitespacesAndNewlines),
-        let sig = Data(base64Encoded: sigB64),
-        let keyData = Data(base64Encoded: a[2]),
-        let key = try? Curve25519.Signing.PublicKey(rawRepresentation: keyData)
-    else {
-        FileHandle.standardError.write(
-            Data("usage: verify-checks <manifest.json> <signature.b64> <pubkey.b64>\n".utf8))
-        exit(2)
-    }
-    if key.isValidSignature(sig, for: manifestData) {
-        print("OK: signature valid (CryptoKit Ed25519) — clients will accept it.")
-    } else {
-        FileHandle.standardError.write(Data("FAIL: signature invalid\n".utf8))
-        exit(1)
-    }
 case "help", "-h", "--help":
     printUsage()
 default:

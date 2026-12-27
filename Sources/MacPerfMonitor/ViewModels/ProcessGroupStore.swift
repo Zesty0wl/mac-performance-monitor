@@ -5,8 +5,6 @@ import MacPerfMonitorCore
 /// The user's process groups shown on the Groups tab — all user-created, persisted
 /// to JSON on disk. The app does not ship built-in preset groups (they're
 /// impossible to get right across every environment); users define their own.
-/// Mirrors `ProcessGlossaryStore`'s file-location + atomic-write approach, without
-/// the Ed25519 signature gate (these definitions are user-authored).
 @MainActor
 final class ProcessGroupStore: ObservableObject {
     static let shared = ProcessGroupStore()

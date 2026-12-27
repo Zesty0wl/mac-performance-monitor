@@ -321,8 +321,8 @@ signing. Ad-hoc builds cannot use the privileged helper. See
 No usage telemetry or analytics. Recorded performance data and alert evidence
 stay on your Mac. Exports leave it only when you choose to share them.
 
-Update checks, signed check and glossary downloads, and network tools make
-network requests. They do not upload your recorded performance history.
+Update checks and network tools make network requests. They do not upload
+your recorded performance history.
 Ask uses Apple's on-device model and clears its conversation when closed. If you hand an
 investigation to an AI agent such as Claude Code, the agent sends what it reads
 to its provider. Optional Siri

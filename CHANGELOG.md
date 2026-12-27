@@ -6,6 +6,13 @@ Notable changes to Mac Performance Monitor. This project follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The app no longer downloads its diagnostic checks and process glossary.**
+  It fetched both from GitHub at every launch, and the checks again for each
+  deep dive, even with automatic update checks turned off. Both now come only
+  with the app, with the same content as before. Reported by @yuhan0 in #203.
+
 ### Fixed
 
 - **Long app names on the Energy tab can be read in full.** The Energy flow
