@@ -119,17 +119,27 @@ final class DashboardNow: ObservableObject {
         appObservers.removeValue(forKey: id)
     }
 
-    /// Judges the last minute's recorded rows, so the line has an answer at once.
-    func seed(_ points: [SystemHistoryPoint], limits: AlertConfig) {
-        guard last == .distantPast else { return }
-        self.limits = limits
-        let start = Date().addingTimeInterval(-60)
-        for point in points.suffix(300) where point.bucketDuration == 0 && point.date >= start {
-            add(point.date, cpu: point.cpuLoad * 100, gpu: point.gpuUtilization, pressure: nil)
+    /// Takes every reading made since the last call, not only the newest: the
+    /// page may redraw once a minute, and the alerts judge each reading. The
+    /// first call takes the last minute, so the line has an answer at once.
+    func add(_ history: some BidirectionalCollection<SystemSample>, limits: AlertConfig? = nil) {
+        if let limits { self.limits = limits }
+        guard let newest = history.last?.timestamp else { return }
+        if newest < last {
+            // The clock went back: what came before cannot be compared.
+            cpu = SustainedLoad()
+            gpu = SustainedLoad()
+            pressure = SustainedLoad()
+            recent = []
+            last = newest.addingTimeInterval(-0.001)
+        }
+        let start = max(last, newest.addingTimeInterval(-60))
+        for system in history.reversed().prefix(while: { $0.timestamp > start }).reversed() {
+            add(system)
         }
     }
 
-    func add(_ system: SystemSample) {
+    private func add(_ system: SystemSample) {
         add(
             system.timestamp, cpu: system.cpuLoad * 100, gpu: system.gpuUtilization,
             pressure: system.pressureSampleValid == false

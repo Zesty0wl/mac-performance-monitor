@@ -80,7 +80,7 @@ enum DashboardDetailKind: String {
                 "Compare sustained pressure with compressed memory and swap. Use the Processes tab to find large or growing footprints. A short spike is different from pressure that stays high."
         case .processor:
             return
-                "Compare the mean with the observed range, then inspect CPU cores and Top CPU processes. Load averages describe queued or running work, not a percentage. Compare them with the machine's core count."
+                "Compare the mean with the observed range, then inspect CPU cores and What's using this Mac. Load averages describe queued or running work, not a percentage. Compare them with the machine's core count."
         case .gpu:
             return
                 "Use the GPU tab to see which processes are using the GPU, with its power and memory. A GPU that stays busy while its power is low is often waiting for memory or being held back by heat."
@@ -89,10 +89,10 @@ enum DashboardDetailKind: String {
                 "Hover an interval to compare download and upload. Check for downloads, backups, or sync activity at the same time. Enable per-app network tracking in Settings when you need attribution."
         case .disk:
             return
-                "Compare read and write bursts with Top disk processes. Use the Disk tab to inspect device busy time and latency. Caching and delayed writes can shift physical traffic away from the process activity that caused it."
+                "Compare read and write bursts with What's using this Mac. Use the Disk tab to inspect device busy time and latency. Caching and delayed writes can shift physical traffic away from the process activity that caused it."
         case .cores:
             return
-                "Compare busy, user, and system time for each core. Use Top CPU processes to identify the workload. Reopen this sheet for a fresh sample; no historical per-core series is recorded for this view."
+                "Compare busy, user, and system time for each core. Use What's using this Mac to identify the workload. Reopen this sheet for a fresh sample; no historical per-core series is recorded for this view."
         case .composition:
             return
                 "Compare this breakdown with pressure and swap before judging free memory. Check the Processes tab for growing app footprints. Cached files usually need no action because macOS can release that space."

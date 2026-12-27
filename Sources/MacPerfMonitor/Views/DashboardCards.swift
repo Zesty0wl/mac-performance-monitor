@@ -111,7 +111,8 @@ enum DashboardCards {
                         calculation:
                             "Download plus upload in bytes per second, across physical network interfaces. The figure is smoothed; the chart shows recorded rates."
                     )),
-                column: network, domain: domain(network, scale.networkCeiling), peak: peak(network),
+                column: network, domain: domain(network, scale.networkCeiling),
+                peak: peak(network, now: network0),
                 format: MetricUnit.byteRate.format, note: derived),
             Reading(
                 card: MetricCardData(
@@ -126,7 +127,7 @@ enum DashboardCards {
                         calculation:
                             "Read plus write in bytes per second, across real internal and external disks. Disk images are not counted. The figure is smoothed; the chart shows recorded rates."
                     )),
-                column: disk, domain: domain(disk, scale.diskCeiling), peak: peak(disk),
+                column: disk, domain: domain(disk, scale.diskCeiling), peak: peak(disk, now: disk0),
                 format: MetricUnit.byteRate.format, note: derived),
             Reading(
                 card: MetricCardData(
@@ -165,13 +166,15 @@ enum DashboardCards {
     }
 
     /// The highest value, but only when every row's own high is known.
-    private static func peak(_ column: LiveColumn) -> String? {
+    private static func peak(_ column: LiveColumn, now: Double?) -> String? {
         guard let highs = column.highs, let first = highs.first, first.isFinite else { return nil }
         var top = first
         for value in highs {
             guard value.isFinite else { return nil }
             top = max(top, value)
         }
+        // The figure can include a burst from before this window was opened.
+        if let now, now > top { return nil }
         return t("peak %@", ByteFormat.rate(top))
     }
 }

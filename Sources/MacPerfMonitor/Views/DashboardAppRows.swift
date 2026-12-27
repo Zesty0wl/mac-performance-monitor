@@ -96,6 +96,11 @@ final class DashboardAppRowsView: NSView {
         setAccessibilityElement(false)
     }
 
+    /// Top to bottom, whatever order the buttons were made in.
+    override func accessibilityChildren() -> [Any]? {
+        buttons.filter { !$0.isHidden } + (message.isHidden ? [] : [message])
+    }
+
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     deinit { detach() }
@@ -119,6 +124,21 @@ final class DashboardAppRowsView: NSView {
     private func refresh() {
         guard let source else { return }
         let rows = source.ranked()
+        // An app keeps its button when the order changes, and so does the
+        // keyboard's or VoiceOver's place on it: a press must open the app it
+        // was aimed at, not the one that has just moved there.
+        var free = buttons
+        var ordered: [DashboardAppRowButton?] = (rows ?? []).map { row in
+            free.firstIndex { $0.row?.id == row.id }.map { free.remove(at: $0) }
+        }
+        for index in ordered.indices where ordered[index] == nil {
+            ordered[index] = free.removeFirst()
+        }
+        let next = ordered.compactMap { $0 } + free
+        if next != buttons {
+            buttons = next
+            needsLayout = true
+        }
         for (index, button) in buttons.enumerated() {
             button.show(rows.flatMap { index < $0.count ? $0[index] : nil })
         }
@@ -145,7 +165,7 @@ final class DashboardAppRowsView: NSView {
     }
 
     @objc private func pressed(_ sender: DashboardAppRowButton) {
-        guard let row = sender.row else { return }
+        guard let row = sender.pressedRow ?? sender.row else { return }
         source?.open(row.id)
     }
 }
@@ -153,6 +173,14 @@ final class DashboardAppRowsView: NSView {
 /// One row as a real button, so keyboard focus, tooltips and VoiceOver work.
 final class DashboardAppRowButton: NSButton {
     private(set) var row: DashboardAppRow?
+    /// What the row showed when the mouse went down on it.
+    private(set) var pressedRow: DashboardAppRow?
+
+    override func mouseDown(with event: NSEvent) {
+        pressedRow = row
+        super.mouseDown(with: event)
+        pressedRow = nil
+    }
 
     init() {
         super.init(frame: .zero)

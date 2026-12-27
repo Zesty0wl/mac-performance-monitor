@@ -716,4 +716,40 @@ final class DashboardChartTests: XCTestCase {
         XCTAssertFalse(view.message.isHidden)
         view.detach()
     }
+
+    /// The line must say the same whether the page redraws every second or
+    /// every five minutes, because the alerts do not wait for it.
+    @MainActor
+    func testHealthDoesNotDependOnHowOftenThePageRedraws() {
+        let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        func sample(_ second: Int, cpu: Double, _ level: PressureLevel) -> SystemSample {
+            var sample = SystemSample(
+                timestamp: start.addingTimeInterval(Double(second)), totalRAM: 16, free: 1,
+                active: 1, inactive: 1, wired: 1, speculative: 0, compressed: 1, appMemory: 1,
+                cachedFiles: 1, swapTotal: 0, swapUsed: 0, pressureLevel: level,
+                pressurePercent: 0, pageIns: 0, pageOuts: 0, compressions: 0, decompressions: 0)
+            sample.cpuLoad = cpu
+            return sample
+        }
+        let history = (0..<300).map { sample($0, cpu: $0 < 200 ? 0.1 : 0.99, .warning) }
+        for step in [1, 10, 60, 300] {
+            let now = DashboardNow()
+            for end in stride(from: step, through: history.count, by: step) {
+                now.add(history.prefix(end))
+            }
+            now.refresh(
+                processes: [], system: history.last, limits: .default, force: true)
+            XCTAssertEqual(now.health.findings.map(\.area), [.memory, .processor], "\(step) s")
+        }
+        // Opening the page during a long warning says so at once.
+        let opened = DashboardNow()
+        opened.add(history)
+        opened.refresh(processes: [], system: history.last, limits: .default, force: true)
+        XCTAssertEqual(opened.health.status, .unusual)
+        // A clock set back an hour does not freeze the line.
+        opened.add([sample(-3600, cpu: 0.1, .normal)])
+        opened.refresh(
+            processes: [], system: sample(-3600, cpu: 0.1, .normal), limits: .default, force: true)
+        XCTAssertTrue(opened.health.findings.isEmpty)
+    }
 }

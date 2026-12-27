@@ -65,7 +65,8 @@ final class MacHealthTests: XCTestCase {
 
     func testANewMemoryWarningWaitsButACriticalLevelDoesNot() {
         var input = MacHealth.Input(system: system(pressure: .warning), memoryWarningHeld: false)
-        XCTAssertEqual(MacHealth.judge(input).status, .calm)
+        XCTAssertFalse(MacHealth.judge(input).checked.contains(.memory), "not called fine either")
+        XCTAssertTrue(MacHealth.judge(input).findings.isEmpty)
         input.system = system(pressure: .critical)
         XCTAssertEqual(MacHealth.judge(input).status, .attention)
     }

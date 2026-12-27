@@ -35,6 +35,7 @@ struct DashboardView: View {
     @State private var ranking: DashboardRanking?
     @AppStorage("dashboard.apps.metric") private var appMetric: AppUseMetric = .cpu
     @AppStorage("dashboard.apps.overRange") private var appsOverRange = false
+    @AppStorage(ProcessListLayout.storageKey) private var processLayout = ProcessListLayout.initial
     @State private var detailSnapshot: DashboardDetailSnapshot?
 
     private let topology = CPUTopology.current
@@ -88,7 +89,11 @@ struct DashboardView: View {
         }
         .onReceive(liveTicks) { _ in
             guard let model else { return }
-            if let system = model.liveSystem { now.add(system) }
+            let history = model.systemHistory.elements()
+            now.add(history)
+            // Readings made between two redraws belong on the line too: a spike
+            // must not depend on how often the page refreshes.
+            timeline.catchUp(history.dropLast())
             // Collect even while the window is covered, and only skip the
             // drawing. Stopping the collection left a hole in the line for
             // however long the window was hidden, which the next reload then
@@ -128,6 +133,8 @@ struct DashboardView: View {
     // MARK: - Where things lead
 
     private func openProcess(_ identity: ProcessIdentity) {
+        // The other layouts have no row for an app to select.
+        if identity.isAppGroup { processLayout = .apps }
         appState.navigationTarget = identity
     }
 
@@ -188,7 +195,8 @@ struct DashboardView: View {
             detailEnabled: !awaitingData, explore: { openExplorer(["pressure", "memory"]) },
             detail: { showDetail(.pressure) }
         ) {
-            headerStat(nil, timeline.pressureFeedText, .labelColor, width: 70)
+            headerStat(
+                nil, spoken: "Memory pressure", timeline.pressureFeedText, .labelColor, width: 70)
         } content: {
             VStack(alignment: .leading, spacing: 0) {
                 LiveTrendChart(feed: timeline.pressureFeed, scrubbable: true)
@@ -211,7 +219,7 @@ struct DashboardView: View {
             detail: { showDetail(.processor) }
         ) {
             headerStat("Load", timeline.loadAverageFeed, .secondaryLabelColor)
-            headerStat(nil, timeline.cpuTotalFeed, .labelColor, width: 46)
+            headerStat(nil, spoken: "CPU", timeline.cpuTotalFeed, .labelColor, width: 46)
         } content: {
             chart(timeline.cpuFeed)
         }
@@ -225,8 +233,9 @@ struct DashboardView: View {
             detailEnabled: !awaitingData, explore: { openExplorer(["gpu", "power"]) },
             detail: { showDetail(.gpu) }
         ) {
-            headerStat(nil, timeline.gpuPowerFeed, .secondaryLabelColor, width: 64)
-            headerStat(nil, timeline.gpuUseFeed, .labelColor, width: 46)
+            headerStat(
+                nil, spoken: "GPU power", timeline.gpuPowerFeed, .secondaryLabelColor, width: 64)
+            headerStat(nil, spoken: "GPU", timeline.gpuUseFeed, .labelColor, width: 46)
         } content: {
             chart(timeline.gpuFeed)
         }
@@ -244,7 +253,8 @@ struct DashboardView: View {
 
     /// A live figure in a panel's title row, so the chart below keeps the space.
     private func headerStat(
-        _ label: LocalizedStringKey?, _ feed: TextFeed, _ tint: NSColor, width: CGFloat = 52
+        _ label: LocalizedStringKey?, spoken: LocalizedStringKey? = nil, _ feed: TextFeed,
+        _ tint: NSColor, width: CGFloat = 52
     ) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             if let label {
@@ -256,6 +266,7 @@ struct DashboardView: View {
             )
             .frame(width: width)
         }
+        .modifier(SpokenText(label: spoken ?? label ?? "", feed: feed))
     }
 
     /// The live per-core utilisation grid, in the rail: the bars read better in
@@ -559,7 +570,7 @@ struct DashboardView: View {
                 pts, span: requested.seconds, storedSpacing: Self.storedSpacing(requested),
                 live: model.liveSystem, cpu: model.smoothedCPU, liveCPU: model.liveCPU,
                 totalRAM: model.liveSystem?.totalRAM ?? model.latest?.system.totalRAM ?? 0)
-            self.now.seed(pts, limits: AlertSettings().config)
+            self.now.add(model.systemHistory.elements(), limits: AlertSettings().config)
             self.refreshNow(force: true)
             self.loadedRange = requested
         }
@@ -788,6 +799,16 @@ private final class DashboardTimelineStore: ObservableObject {
             cpu: cpu, liveCPU: liveCPU, networkRates: networkRates, diskRates: diskRates,
             disk: disk)
         if window.count >= 2, !hasEnoughHistory { hasEnoughHistory = true }
+    }
+
+    /// Adds readings made since the last one here, without drawing them.
+    func catchUp(_ history: some BidirectionalCollection<SystemSample>) {
+        guard let last = latestSystem?.timestamp else { return }
+        for system in history.reversed().prefix(while: { $0.timestamp > last }).reversed()
+        where window.append(Self.point(from: system)) {
+            latestSystem = system
+            appendThermalPoint(system)
+        }
     }
 
     /// A range load gets a fresh axis, including stored extrema. Live axes

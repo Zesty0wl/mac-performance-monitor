@@ -170,11 +170,12 @@ public struct MacHealth: Sendable, Equatable {
             }
         }
         if let system = input.system {
-            if system.pressureSampleValid != false {
+            // A new warning is neither reported nor called fine.
+            let undecided = system.pressureLevel == .warning && !input.memoryWarningHeld
+            if system.pressureSampleValid != false, !undecided {
                 checked.append(.memory)
                 switch system.pressureLevel {
                 case .normal: break
-                case .warning where !input.memoryWarningHeld: break
                 case .warning:
                     add(.memory, .unusual, t("Memory is getting tight"), input.topMemory)
                 case .critical:

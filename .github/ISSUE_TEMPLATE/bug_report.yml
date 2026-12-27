@@ -21,7 +21,7 @@ body:
       label: Steps to reproduce
       description: How can we reproduce the problem?
       placeholder: |
-        1. Open MacPerfMonitor
+        1. Open Mac Performance Monitor
         2. Go to ...
         3. See ...
     validations:
@@ -43,7 +43,7 @@ body:
   - type: input
     id: macperfmonitor-version
     attributes:
-      label: MacPerfMonitor version or commit
+      label: Mac Performance Monitor version or commit
       placeholder: "0.1.0 or a commit hash"
     validations:
       required: true
