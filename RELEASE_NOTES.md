@@ -1,52 +1,56 @@
-# Mac Performance Monitor 2.9.0
+# Mac Performance Monitor: next release (draft)
 
-Build 317, 7 December 2026. For Apple silicon Macs running macOS 15 or later.
-This update includes changes since 2.8.1, build 316.
+Version, build, date and installer link to be added at release. For Apple
+silicon Macs running macOS 15 or later. This update includes changes since
+2.9.0, build 317.
 
-[Download the signed installer](https://github.com/Zesty0wl/mac-performance-monitor/releases/download/v2.9.0.317/MacPerformanceMonitor.pkg).
-Existing installs can use **Check for Updates** through Sparkle. Homebrew uses
-the same installer; its cask update may arrive after this release.
+## See Your Other Macs in Explorer
 
-## A Live Trend on the Dock Icon
+Pair the Macs on your local network and Explorer shows their live readings,
+history, processes and warnings beside this Mac's. Choose Compare to put up to
+eight on the same charts, with each one's average GPU use and power listed, for
+example to check that a cluster running local AI shares its work evenly.
 
-The Dock icon can show the recent trend of one metric in place of the app
-icon: load average, CPU, memory, GPU, power draw, network or disk, over 2, 5,
-10 or 15 minutes. Choose it in Settings > Menu Bar & Dock, which shows a live
-preview, or right-click the Dock icon and use the Dock Icon menu.
+Turn it on in Settings > Sharing on the Mac you want to see, then paste its
+pairing code into Explorer. A Mac without a screen can be set up over SSH with
+`mpm share`. Every Mac needs this version, with a user logged in.
 
-Choosing a trend keeps the app in the Dock with no window open. Choosing
-Application Icon puts the normal icon back, and the app leaves the Dock with
-its last window again unless Keep in the Dock in the background is on.
+Sharing is off until you turn it on. It is read-only, encrypted, works on your
+local network only, and answers only paired Macs at addresses you allow. History
+stays on the Mac that recorded it.
+[Remote monitoring guide](docs/remote-monitoring.md)
 
-The tile redraws only when the trend moves on (every 2 seconds on 2 minutes,
-every 7.5 seconds on 15) and not at all while the displays sleep. Contributed
-by George Harker.
+## A Dashboard for the Whole Mac
 
-## Memory Usage in the Menu Bar
+- **One line of health.** It says whether the Mac is running normally or what is
+  wrong, using the same limits as your alerts, and names the app behind it when
+  one stands out.
+- **A card for each part:** CPU, GPU, memory, network, disk and temperature.
+- **What's using this Mac.** Each app's processes are added up, for CPU, GPU,
+  memory or disk. Click an app to see it in Processes.
+- **A GPU chart,** and most charts open in Explorer over the same time.
 
-The menu bar's RAM read-out has a new setting, Memory read-out in Settings >
-Menu Bar & Dock:
+The memory figures have moved below, beside the pressure chart. The welcome
+screens now cover the whole app too.
 
-- **Memory Pressure** is the pressure index the read-out has always shown.
-  It says whether the Mac is struggling for memory.
-- **Memory Usage** is how much memory is in use against installed RAM,
-  counting compressed memory at its original size. Above 100, apps need more
-  memory than the Mac has and macOS keeps the rest compressed or in swap.
+## A Clearer Explorer
 
-Until you choose, Macs with 24 GB of RAM or less keep Memory Pressure, which
-moves as they compress and swap. Macs with more RAM now show Memory Usage,
-because on them the pressure index could sit at 0 however much memory was in
-use. The RAM panel and the Dock trend follow the same setting, and the
-Dashboard, Explorer and alerts keep the pressure index. Contributed by Giorgio
-Zamparelli.
+Every chart shows its newest value, or the value at the pointer, beside its
+title. Click a chart to list the processes that were busiest at that moment, and
+chart them. More charts fit on screen, live charts follow the app's refresh rate,
+and the main actions have keyboard shortcuts.
 
 ## Also
 
-- While the process memory growth alert is active, a red triangle sits on the
-  left of the RAM read-out in the menu bar, and its tooltip and VoiceOver
-  label add "Possible memory leak". Contributed by Giorgio Zamparelli.
-- A click on the menu bar item opens its panel again when the panel had been
-  left open out of sight, which could happen after using the RAM panel.
-  Contributed by Giorgio Zamparelli.
+- GPU use no longer drops to 0% by mistake when another monitoring app is
+  running. False zeros already recorded stay in the history.
+- GPU tab charts no longer show gaps that are not there (#206).
+- Long app names on the Energy tab can be read in full. Reported by @nobugshere
+  (#202).
+- The app no longer downloads its diagnostic checks and process glossary at
+  launch; both come with the app. Reported by @yuhan0 (#203).
+- Explorer draws the full history of a Mac that has only just started recording.
+- `Scripts/run.sh --bundle-id` gives your own build its own identity and helper,
+  beside an installed release.
 
 See the [changelog](CHANGELOG.md) for details.

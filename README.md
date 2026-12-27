@@ -131,7 +131,7 @@ On macOS 27, **Ask About This Mac** opens with a one-line verdict and a status
 for each part of the Mac. Tap one, or ask a plain question such as "Why is my
 Mac slow?". The app checks its own readings and history, then Apple's on-device
 model explains them in everyday language, with links to the matching charts.
-Nothing leaves your Mac, and the area summaries work even when Apple
+Your questions and the answers stay on this Mac, and the area summaries work even when Apple
 Intelligence is off. Answers can still be wrong, so the facts behind each one
 are a click away.
 
