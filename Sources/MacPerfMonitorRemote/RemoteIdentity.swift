@@ -105,6 +105,15 @@ public struct RemoteIdentity: Codable, Sendable, Equatable {
     }
 }
 
+#if compiler(<6.2)
+/// macOS has had this function since 10.12, but the SDKs before Xcode 26 do not declare it.
+// swift-format-ignore: AlwaysUseLowerCamelCase
+@_silgen_name("SecIdentityCreate")
+private func SecIdentityCreate(
+    _ allocator: CFAllocator?, _ certificate: SecCertificate, _ privateKey: SecKey
+) -> SecIdentity?
+#endif
+
 /// The few ASN.1 forms a certificate needs.
 private enum DER {
     static func tagged(_ tag: UInt8, _ content: Data) -> Data {
