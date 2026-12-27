@@ -130,6 +130,9 @@ For the charts' own values, the inspector never substitutes a future raw sample.
 observation before the cursor, or a stored interval that covers the cursor.
 Its timestamp can differ from the selected time. An interval value describes
 the whole source interval, not an exact reading at every second within it.
+Pointing at a Mac's name in a comparison, in the sidebar, above a chart or in the
+list of averages, fades the other lines on every chart.
+
 The process list keeps the top 60 by each of CPU, memory, GPU, network and
 energy; search can find other recorded process identities in the visible window.
 

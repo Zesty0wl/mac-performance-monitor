@@ -664,6 +664,12 @@ struct DataExplorerView: View {
         }
     }
 
+    /// In a comparison, each chart draws the Macs in the order they are listed.
+    private func highlightMac(at index: Int, isOver: Bool) {
+        guard explorer.compared.indices.contains(index) else { return }
+        explorer.highlight(explorer.compared[index].id, isOver: isOver)
+    }
+
     private func laneView(_ lane: ExplorerLane) -> some View {
         let isSingle = lane.feed.model.series.count == 1
         return VStack(alignment: .leading, spacing: 4) {
@@ -682,7 +688,8 @@ struct DataExplorerView: View {
                 if isSingle {
                     ExplorerLaneValues(
                         lane: lane, showsNames: explorer.isComparing || lane.definition.isProcess,
-                        revision: explorer.revision, cursor: explorer.cursor
+                        revision: explorer.revision, cursor: explorer.cursor,
+                        highlight: highlightMac
                     )
                     .font(.callout.weight(.semibold))
                 }
@@ -698,7 +705,7 @@ struct DataExplorerView: View {
             if !isSingle, !lane.feed.model.series.isEmpty {
                 ExplorerLaneValues(
                     lane: lane, showsNames: true, revision: explorer.revision,
-                    cursor: explorer.cursor
+                    cursor: explorer.cursor, highlight: highlightMac
                 )
                 .font(.caption)
             }
@@ -1193,6 +1200,8 @@ private struct ExplorerLaneValues: View {
     /// Not read. It changes when the readings do.
     let revision: Int
     @ObservedObject var cursor: ExplorerCursor
+    /// Called when the pointer enters or leaves the name at a position.
+    let highlight: (Int, Bool) -> Void
 
     var body: some View {
         if showsNames {
@@ -1236,6 +1245,8 @@ private struct ExplorerLaneValues: View {
             }
             .lineLimit(1).fixedSize()
             .help(series.name)
+            .contentShape(Rectangle())
+            .onHover { highlight(index, $0) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
                 series.name.isEmpty ? lane.definition.title : series.name

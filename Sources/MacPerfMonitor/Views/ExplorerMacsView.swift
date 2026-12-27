@@ -75,7 +75,8 @@ struct ExplorerMacsSection: View {
             isChosen: remote.isComparing ? remote.comparesThisMac : remote.selectedID == nil,
             isComparing: remote.isComparing,
             isFull: remote.comparisonCount >= RemoteMonitoring.comparisonLimit,
-            tint: explorer.color(forMac: ExplorerMacs.thisMacID)
+            tint: explorer.color(forMac: ExplorerMacs.thisMacID),
+            hover: { explorer.highlight(ExplorerMacs.thisMacID, isOver: $0) }
         ) {
             remote.isComparing ? remote.toggleCompared(nil) : remote.select(nil)
         } trailing: {
@@ -103,7 +104,8 @@ private struct RemoteMacRow: View {
                 ? remote.comparedIDs.contains(mac.id) : remote.selectedID == mac.id,
             isComparing: remote.isComparing,
             isFull: remote.comparisonCount >= RemoteMonitoring.comparisonLimit,
-            tint: explorer.color(forMac: mac.id.description)
+            tint: explorer.color(forMac: mac.id.description),
+            hover: { explorer.highlight(mac.id.description, isOver: $0) }
         ) {
             remote.isComparing ? remote.toggleCompared(mac.id) : remote.select(mac.id)
         } trailing: {
@@ -164,6 +166,8 @@ private struct MacRow<Trailing: View>: View {
     let isComparing: Bool
     let isFull: Bool
     let tint: Color
+    /// Picks this Mac's line out of a comparison.
+    let hover: (Bool) -> Void
     let action: () -> Void
     @ViewBuilder let trailing: Trailing
 
@@ -200,6 +204,8 @@ private struct MacRow<Trailing: View>: View {
             RoundedRectangle(cornerRadius: 6)
                 .fill(isChosen && !isComparing ? Color.accentColor.opacity(0.16) : .clear)
         )
+        .contentShape(Rectangle())
+        .onHover { hover($0 && isComparing && isChosen) }
         .help(detail)
     }
 }
@@ -380,7 +386,7 @@ struct ExplorerBalanceList: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { explorer.highlight($0 ? share.id : nil) }
+        .onHover { explorer.highlight(share.id, isOver: $0) }
         .help(
             [share.chip, t("Click to look at this Mac alone")].filter { !$0.isEmpty }.joined(
                 separator: "\n")

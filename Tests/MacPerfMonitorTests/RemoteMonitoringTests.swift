@@ -1,5 +1,6 @@
 import Foundation
 import MacPerfMonitorCore
+import SwiftUI
 import XCTest
 
 @testable import MacPerfMonitor
@@ -269,6 +270,22 @@ final class RemoteMonitoringTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(shares[1].average), 30, accuracy: 0.01)
         XCTAssertNil(shares[2].average)
         XCTAssertEqual(Set(explorer.comparisonProblems.keys), ["c"])
+        // Pointing at a Mac fades the others, also when the next name is
+        // entered before the last one is left.
+        func colors() -> [Color]? {
+            explorer.lanes.first { $0.id == "gpu" }?.feed.model.series.map(\.color)
+        }
+        let plain = try XCTUnwrap(colors())
+        explorer.highlight("a", isOver: true)
+        explorer.highlight("b", isOver: true)
+        explorer.highlight("a", isOver: false)
+        XCTAssertEqual(explorer.highlightedMac, "b")
+        for _ in 0..<200 where colors() == plain { try await Task.sleep(for: .milliseconds(5)) }
+        let faded = try XCTUnwrap(colors())
+        XCTAssertNotEqual(faded[0], plain[0])
+        XCTAssertEqual(faded[1].resolve(in: .init()), plain[1].resolve(in: .init()))
+        explorer.highlight("b", isOver: false)
+        XCTAssertNil(explorer.highlightedMac)
         // A Mac keeps its colour when another leaves.
         let beta = explorer.color(forMac: "b")
         explorer.compare([ComparedMac(id: "b", name: "Beta", chip: "M9", source: second)])

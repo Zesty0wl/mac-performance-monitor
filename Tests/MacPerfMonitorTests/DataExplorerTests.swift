@@ -831,6 +831,15 @@ final class DataExplorerTests: XCTestCase {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             try XCTUnwrap(image.representation(using: .png, properties: [:]))
                 .write(to: root.appendingPathComponent("compare-\(Int(width)).png"))
+            model.highlight("mac-5", isOver: true)
+            try await Task.sleep(for: .milliseconds(300))
+            host.layoutSubtreeIfNeeded()
+            if let layer = host.layer { display(layer) }
+            CATransaction.flush()
+            let picked = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: picked)
+            try XCTUnwrap(picked.representation(using: .png, properties: [:]))
+                .write(to: root.appendingPathComponent("highlight-\(Int(width)).png"))
             model.stop()
         }
     }

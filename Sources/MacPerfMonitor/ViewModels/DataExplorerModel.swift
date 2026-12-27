@@ -274,7 +274,12 @@ final class DataExplorerModel: ObservableObject {
         ExplorerMetrics.macPalette[comparedColors[id] ?? 0]
     }
 
-    func highlight(_ id: String?) {
+    /// Fades every line but one Mac's while the pointer is over its name. The
+    /// next name can be entered before the last one is left, so leaving only
+    /// ends that Mac's own highlight.
+    func highlight(_ mac: String, isOver: Bool) {
+        guard isOver || highlightedMac == mac else { return }
+        let id = isOver ? mac : nil
         guard id != highlightedMac else { return }
         highlightedMac = id
         needsRecolour = true
