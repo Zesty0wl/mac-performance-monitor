@@ -16,6 +16,9 @@ getting an equal share of the GPU work.
 - **Read only.** A viewer cannot change anything on the Mac it is viewing.
 - **History stays on the Mac that recorded it** and is queried when needed.
 - **Off by default.** No listener and no added cost until it is turned on.
+- **A logged-in user is required** in the first version.
+- **Pairing works from Terminal too,** for Macs without a screen.
+- **Up to eight Macs** in one comparison. Raise it if people need more.
 
 Not in the first version: VPN or internet access, iPhone or web viewers, remote
 actions, central management, and copying history between Macs.
@@ -95,6 +98,31 @@ not what establishes trust, because addresses can be faked. Public addresses are
 always refused. Link-local addresses are allowed when listed, because Macs joined
 by a Thunderbolt cable use them.
 
+### From Terminal
+
+For a Mac without a screen, over SSH as the user who is logged in to it:
+
+```sh
+mpm share on --allow 192.168.1.0/24
+mpm share pair      # prints a code, valid once, for ten minutes
+mpm share status    # allowed addresses, paired viewers, who is connected
+mpm share remove "Office MacBook"
+mpm share off
+```
+
+- `mpm` only passes the request to the running app, which makes the change. The
+  app owns the keys and the listener, and `mpm` still never writes to the history.
+  If the app is not running, the command says so and changes nothing.
+- The app accepts these requests only from the same user, and only from a copy of
+  `mpm` signed by the same team.
+- Any program running as that user could run `mpm` too. It could already read the
+  history file, but pairing would give another Mac lasting access. So every new
+  pairing sends a notification on the shared Mac and stays listed until removed.
+- The MCP server (`mpm mcp`) does not offer these commands, so an AI agent cannot
+  turn sharing on through it.
+- Check early whether macOS asks for local network permission or a firewall
+  exception on the shared Mac, since nobody is there to answer.
+
 ## Limits on requests
 
 - A fixed list of requests: capabilities, live sample, window, process search,
@@ -160,11 +188,5 @@ Steps 1 to 3 give useful remote troubleshooting on their own.
 
 Measure the cost on a shared Mac with nobody connected, one viewer, and several,
 against the [performance budget](performance-budget.md). Test on at least three
-Macs, including one joined by Thunderbolt, one with the wrong clock, and one
-running an older version.
-
-## Open questions
-
-- Is it acceptable that a server needs a logged-in user in the first version?
-- Should pairing be possible from Terminal, for servers without a screen?
-- Is eight Macs in one chart enough?
+Macs, including one joined by Thunderbolt, one with the wrong clock, one running
+an older version, and one set up entirely over SSH with no screen attached.
