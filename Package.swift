@@ -94,7 +94,7 @@ let package = Package(
         // in Contents/MacOS by Scripts/bundle.sh. Never writes to the database.
         .executableTarget(
             name: "mpm",
-            dependencies: ["MacPerfMonitorCore", "MacPerfMonitorRemote"]
+            dependencies: ["MacPerfMonitorCore", "MacPerfMonitorIPC", "MacPerfMonitorRemote"]
         ),
 
         // The SwiftUI app: menubar, windows, views, view models. Built from the

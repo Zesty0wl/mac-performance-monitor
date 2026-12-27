@@ -66,7 +66,9 @@ public final class RemoteClient: @unchecked Sendable {
     public let address: NetworkAddress
     // Touched only on `queue`.
     private var nextID: UInt32 = 1
-    private var waiting: [UInt32: CheckedContinuation<RemoteReply, Error>] = [:]
+    private var waiting:
+        [UInt32: (call: RemoteCall, answer: CheckedContinuation<RemoteReply, Error>)] =
+            [:]
     private var answered = false
     private var closed = false
 
@@ -231,8 +233,8 @@ public final class RemoteClient: @unchecked Sendable {
         }
     }
 
-    /// Sends a request and waits for its answer. Text and numbers in the reply
-    /// are the caller's to check.
+    /// Sends a request and waits for its answer, which has been checked: see
+    /// `RemoteReply.checked()`.
     public func send(_ call: RemoteCall, timeout: TimeInterval = 30) async throws -> RemoteReply {
         let reply = try await withCheckedThrowingContinuation {
             (continuation: CheckedContinuation<RemoteReply, Error>) in
@@ -245,7 +247,7 @@ public final class RemoteClient: @unchecked Sendable {
                 do {
                     let data = try RemoteFrame.encode(
                         RemoteRequest(id: id, call: call), compress: false)
-                    waiting[id] = continuation
+                    waiting[id] = (call, continuation)
                     connection.send(
                         content: data,
                         completion: .contentProcessed { [weak self] error in
@@ -268,14 +270,24 @@ public final class RemoteClient: @unchecked Sendable {
     }
 
     private func read() {
-        RemoteTransport.receive(connection, limit: RemoteFrame.maximumReply) { [weak self] result in
+        RemoteTransport.receive(
+            connection,
+            allows: { [weak self] length, expanded in
+                // Nothing is accepted that was not asked for, or that is larger
+                // than any question still open could need.
+                self?.waiting.values.contains {
+                    length <= $0.call.replyLimit.length && expanded <= $0.call.replyLimit.expanded
+                } ?? false
+            }
+        ) { [weak self] result in
             guard let self, !self.closed else { return }
             guard case .success(let frame) = result,
                 let response = try? RemoteFrame.decode(
-                    RemoteResponse.self, body: frame.body, expanded: frame.expanded)
+                    RemoteResponse.self, body: frame.body, expanded: frame.expanded),
+                let question = self.waiting.removeValue(forKey: response.id)
             else { return self.finish(.disconnected) }
             self.answered = true
-            self.waiting.removeValue(forKey: response.id)?.resume(returning: response.reply)
+            question.answer.resume(returning: response.reply.checked())
             self.read()
         }
     }
@@ -290,7 +302,7 @@ public final class RemoteClient: @unchecked Sendable {
         let error = !answered && reason == .disconnected ? .refused : reason
         let pending = waiting.values
         waiting = [:]
-        for continuation in pending { continuation.resume(throwing: error) }
+        for question in pending { question.answer.resume(throwing: error) }
     }
 }
 

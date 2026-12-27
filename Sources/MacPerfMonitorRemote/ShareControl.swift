@@ -18,7 +18,14 @@ public struct ShareReport: Codable, Sendable, Equatable {
         public var name: String
         public var isConnected: Bool
         public var lastSeen: Date?
-        public init(name: String, isConnected: Bool, lastSeen: Date?) {
+        public var address: String?
+        public var isNew: Bool?
+        public init(
+            name: String, isConnected: Bool, lastSeen: Date?, address: String? = nil,
+            isNew: Bool? = nil
+        ) {
+            self.address = address
+            self.isNew = isNew
             self.name = name
             self.isConnected = isConnected
             self.lastSeen = lastSeen
@@ -86,9 +93,9 @@ public final class ShareControlServer: @unchecked Sendable {
             unlink(path)
             let socket = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
             guard socket >= 0 else { return }
-            let previous = umask(0o177)
+            // Nobody can connect before `listen`, by which time only this user
+            // can open it.
             let bound = ShareControl.withAddress(address) { Darwin.bind(socket, $0, $1) }
-            umask(previous)
             guard bound == 0, chmod(path, 0o600) == 0, listen(socket, 4) == 0 else {
                 Darwin.close(socket)
                 return
@@ -114,8 +121,11 @@ public final class ShareControlServer: @unchecked Sendable {
     private func accept() {
         let client = Darwin.accept(descriptor, nil, nil)
         guard client >= 0 else { return }
-        ShareControl.prepare(client)
-        guard isTrusted(client) else {
+        guard ShareControl.prepare(client) else {
+            Darwin.close(client)
+            return
+        }
+        guard ShareControl.isTrusted(client, requirement: requirement) else {
             ShareControl.write(
                 ShareAnswer.refused(
                     "This copy of mpm does not belong to the running app. Use the mpm inside the same Mac Performance Monitor app."
@@ -135,7 +145,11 @@ public final class ShareControlServer: @unchecked Sendable {
         }
     }
 
-    private func isTrusted(_ client: Int32) -> Bool {
+}
+
+extension ShareControl {
+    /// Whether the other end is this user's, and signed as `requirement` says.
+    static func isTrusted(_ client: Int32, requirement: String?) -> Bool {
         var user: uid_t = 0
         var group: gid_t = 0
         guard getpeereid(client, &user, &group) == 0, user == getuid(), let requirement else {
@@ -163,7 +177,7 @@ public final class ShareControlServer: @unchecked Sendable {
 }
 
 public enum ShareControl {
-    public enum Failure: Error { case notRunning, noAnswer }
+    public enum Failure: Error { case notRunning, noAnswer, notTheApp }
 
     static let maximumMessage = 256 * 1024
 
@@ -171,11 +185,18 @@ public enum ShareControl {
         directory.appendingPathComponent("share.sock").path
     }
 
-    /// Sends one command to the running app and waits for its answer.
-    public static func send(_ command: ShareCommand, directory: URL) throws -> ShareAnswer {
+    /// Sends one command to the running app and waits for its answer. The app
+    /// must meet `requirement`, so another program that got to the socket first
+    /// cannot hand out a pairing code of its own.
+    public static func send(
+        _ command: ShareCommand, directory: URL, requirement: String?
+    ) throws -> ShareAnswer {
         let socket = try connect(path(in: directory))
         defer { Darwin.close(socket) }
-        prepare(socket, seconds: 60)
+        guard isTrusted(socket, requirement: requirement) else { throw Failure.notTheApp }
+        // The app may have refused and gone already. Its answer can still be
+        // read, and SIGPIPE was turned off before connecting.
+        _ = prepare(socket, seconds: 60)
         write(command, to: socket)
         guard let answer = read(ShareAnswer.self, from: socket) else { throw Failure.noAnswer }
         return answer
@@ -185,6 +206,7 @@ public enum ShareControl {
         guard let address = address(path) else { throw Failure.notRunning }
         let socket = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard socket >= 0 else { throw Failure.notRunning }
+        _ = prepare(socket)
         guard withAddress(address, { Darwin.connect(socket, $0, $1) }) == 0 else {
             Darwin.close(socket)
             throw Failure.notRunning
@@ -192,13 +214,19 @@ public enum ShareControl {
         return socket
     }
 
-    static func prepare(_ socket: Int32, seconds: Int = 5) {
+    /// False when the other end has already gone. macOS then refuses to turn
+    /// SIGPIPE off, and writing to the socket would end the whole app.
+    static func prepare(_ socket: Int32, seconds: Int = 5) -> Bool {
         var on: Int32 = 1
-        setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        guard
+            setsockopt(
+                socket, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size)) == 0
+        else { return false }
         var limit = timeval(tv_sec: seconds, tv_usec: 0)
         let size = socklen_t(MemoryLayout<timeval>.size)
         setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &limit, size)
         setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &limit, size)
+        return true
     }
 
     static func address(_ path: String) -> sockaddr_un? {

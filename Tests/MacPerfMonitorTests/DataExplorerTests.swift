@@ -528,18 +528,18 @@ final class DataExplorerTests: XCTestCase {
         XCTAssertEqual(layout(1, large), Layout(columns: 1, laneHeight: 520))
         // Two stack full width and split the height.
         XCTAssertEqual(layout(2, laptop), Layout(columns: 1, laneHeight: 275))
-        // Three or four go two across and fill the height, rather than
-        // three 183 pt strips or the old fixed lanes.
-        XCTAssertEqual(layout(3, laptop), Layout(columns: 2, laneHeight: 275))
+        XCTAssertEqual(layout(3, laptop).columns, 1)
         XCTAssertEqual(layout(4, laptop), Layout(columns: 2, laneHeight: 275))
         // On a large display three stack full width; six become 2 x 3.
         XCTAssertEqual(layout(3, large), Layout(columns: 1, laneHeight: 410))
         XCTAssertEqual(layout(6, large), Layout(columns: 2, laneHeight: 410))
         // Too many to fit: fewest rows at the minimum height, and it scrolls.
-        XCTAssertEqual(layout(9, laptop), Layout(columns: 2, laneHeight: 240))
+        XCTAssertEqual(layout(9, laptop), Layout(columns: 2, laneHeight: 170))
+        // Six fit a small window without scrolling.
+        XCTAssertGreaterThanOrEqual(550 / layout(6, laptop).laneHeight, 3)
         // The grid switched off stacks everything.
         XCTAssertEqual(
-            layout(4, laptop, columns: false), Layout(columns: 1, laneHeight: 240))
+            layout(4, laptop, columns: false), Layout(columns: 1, laneHeight: 170))
         XCTAssertEqual(
             layout(2, large, columns: false), Layout(columns: 1, laneHeight: 520))
         // Focus fills the workspace with no cap.
@@ -582,11 +582,67 @@ final class DataExplorerTests: XCTestCase {
             Layout(columns: 3, laneHeight: 160))
         // Fit to window is the automatic layout; one column turns columns off.
         XCTAssertEqual(layout(4, .fit), Layout(columns: 2, laneHeight: 275))
-        XCTAssertEqual(layout(4, .fitOneColumn), Layout(columns: 1, laneHeight: 240))
+        XCTAssertEqual(layout(4, .fitOneColumn), Layout(columns: 1, laneHeight: 170))
         // Focus still fills, whatever the layout.
         XCTAssertEqual(
             Layout(count: 1, size: laptop, layout: .nine, focused: true),
             Layout(columns: 1, laneHeight: 550))
+    }
+
+    func testTheOddMacOutIsNamedOnlyWhenItStandsApart() {
+        func odd(_ values: [Double?], _ unit: ExplorerUnit = .percent) -> String? {
+            ComparedShare.odd(
+                values.enumerated().map {
+                    ComparedShare(id: "\($0.offset)", name: "", chip: "", average: $0.element)
+                }, unit: unit)?.id
+        }
+        XCTAssertEqual(odd([92, 90, 31, 94]), "2")
+        XCTAssertEqual(odd([5, 4, 60]), "2")
+        XCTAssertNil(odd([92, 90, 84, 94]), "an ordinary difference was flagged")
+        XCTAssertNil(odd([10, 40, 70, 95]), "Macs that all differ have no odd one")
+        XCTAssertNil(odd([90, 10]), "with two Macs neither is the odd one")
+        XCTAssertNil(odd([90, 10, nil]))
+        XCTAssertNil(odd([90, 10, 95], .watts), "watts depend on the Mac")
+    }
+
+    func testAChartRanksProcessesByWhatItShows() {
+        XCTAssertEqual(ExplorerProcessRank(lane: "gpu"), .gpu)
+        XCTAssertEqual(ExplorerProcessRank(lane: "pressure"), .footprint)
+        XCTAssertEqual(ExplorerProcessRank(lane: "cpu"), .cpu)
+        let ids = Set(ExplorerMetrics.all.map(\.id))
+        for rank in ExplorerProcessRank.allCases {
+            XCTAssertTrue(ids.contains("process.\(rank.rawValue)"), rank.rawValue)
+        }
+    }
+
+    func testAStillPointerStaysPutWhileLiveChartsScroll() {
+        let cursor = ExplorerCursor()
+        let start = Date(timeIntervalSince1970: 1_798_000_000)
+        cursor.follow(by: 5)
+        XCTAssertNil(cursor.date)
+        cursor.move(to: start)
+        cursor.follow(by: 5)
+        XCTAssertEqual(cursor.date, start.addingTimeInterval(5))
+        cursor.pin(start)
+        cursor.follow(by: 5)
+        XCTAssertEqual(cursor.date, start, "a pinned time moved")
+    }
+
+    func testTheNewestReadingIsShownUnlessItIsStale() {
+        func read(last: Double, duration: Double, end: Double) -> Double? {
+            var model = TrendModel()
+            model.gapThreshold = 15
+            let base = Date(timeIntervalSinceReferenceDate: 0)
+            model.xDomain = base...base.addingTimeInterval(end)
+            let column = LiveColumn(
+                times: [last - 60, last], values: [1, 2], durations: [duration, duration])
+            let series = TrendSurfaceSeries(column: column, color: .blue, name: "")
+            return DataExplorerModel.reading(series, at: nil, model: model).value
+        }
+        XCTAssertEqual(read(last: 1000, duration: 0, end: 1010), 2)
+        XCTAssertNil(read(last: 1000, duration: 0, end: 1030))
+        XCTAssertEqual(read(last: 1000, duration: 60, end: 1100), 2)
+        XCTAssertNil(read(last: 1000, duration: 60, end: 1300))
     }
 
     func testNativeExplorerScreenshots() async throws {
@@ -599,6 +655,7 @@ final class DataExplorerTests: XCTestCase {
             data, selected: data.processes.map(\.process), enabled: ExplorerMetrics.defaultIDs)
         model.cursor.pin(data.domain.lowerBound.addingTimeInterval(1800))
         let selection = MonitorSelection()
+        let remote = RemoteMonitoring(model: SamplerModel(persistenceEnabled: false))
         for process in data.processes { selection.add(process.process.id) }
         // The default set (seven charts) plus smaller sets, to see how the
         // lanes share the workspace.
@@ -626,6 +683,7 @@ final class DataExplorerTests: XCTestCase {
             ] {
                 let content = DataExplorerView(explorer: model, onImport: { _ in })
                     .environmentObject(selection).environmentObject(AppState())
+                    .environmentObject(remote)
                     .frame(width: width, height: height)
                     .background(Color(nsColor: .windowBackgroundColor))
                 let host = NSHostingView(rootView: content)

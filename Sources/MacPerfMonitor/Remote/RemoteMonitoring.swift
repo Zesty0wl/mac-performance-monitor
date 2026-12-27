@@ -192,6 +192,15 @@ final class RemoteMonitoring: ObservableObject {
         }
     }
 
+    /// Viewers that paired since somebody last looked at the list.
+    var newViewers: [PairedViewer] { viewers.filter { $0.isAcknowledged == false } }
+
+    func acknowledgeViewers() {
+        change { state in
+            for index in state.viewers.indices { state.viewers[index].isAcknowledged = nil }
+        }
+    }
+
     func removeViewer(_ id: Fingerprint) {
         change { $0.viewers.removeAll { $0.id == id } }
         host?.update(rules: rules, viewers: viewers)
@@ -201,11 +210,11 @@ final class RemoteMonitoring: ObservableObject {
         guard let state, host == nil else { return }
         let host = RemoteHost(
             identity: state.identity,
-            answer: { [weak self] call, reply in
+            answer: { [weak self] call, ticket, reply in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         guard let self else { return reply(.failed(.failed)) }
-                        self.answer(call, reply: reply)
+                        self.answer(call, ticket: ticket, reply: reply)
                     }
                 }
             },
@@ -228,7 +237,8 @@ final class RemoteMonitoring: ObservableObject {
     }
 
     private func answer(
-        _ call: RemoteCall, reply: @escaping @Sendable (RemoteReply) -> Void
+        _ call: RemoteCall, ticket: RemoteTicket,
+        reply: @escaping @Sendable (RemoteReply) -> Void
     ) {
         switch call {
         case .status:
@@ -247,7 +257,7 @@ final class RemoteMonitoring: ObservableObject {
         default:
             guard model.hasHistory else { return reply(.failed(.historyUnavailable)) }
             answers.history(
-                call, machineInterval: model.machineRecordingInterval,
+                call, ticket: ticket, machineInterval: model.machineRecordingInterval,
                 processInterval: model.processRecordingInterval, reply: reply)
         }
     }
@@ -300,8 +310,9 @@ final class RemoteMonitoring: ObservableObject {
             if case .failed(let reason) = state {
                 AppLog.remote.error("sharing failed: \(reason, privacy: .public)")
             }
-        case .paired(let viewer):
-            change { state in
+        case .paired(var viewer):
+            viewer.isAcknowledged = false
+            change { [viewer] state in
                 state.viewers.removeAll { $0.id == viewer.id }
                 state.viewers.append(viewer)
             }
@@ -311,7 +322,8 @@ final class RemoteMonitoring: ObservableObject {
                 RemoteNotice(
                     id: "paired.\(viewer.id)", title: t("%@ can now view this Mac", viewer.name),
                     body: t(
-                        "If you did not expect this, remove it in Settings > Sharing."),
+                        "It connected from %@. If you did not expect this, remove it in Settings > Sharing.",
+                        viewer.address ?? "?"),
                     destination: .settings))
         case .connected(let now):
             let left = connected.subtracting(now)
@@ -319,7 +331,12 @@ final class RemoteMonitoring: ObservableObject {
             connected = now
             let date = Date()
             change { state in
-                for index in state.viewers.indices where changed.contains(state.viewers[index].id) {
+                // A minute is close enough, and saves a keychain write for each
+                // connection.
+                for index in state.viewers.indices
+                where changed.contains(state.viewers[index].id)
+                    && date.timeIntervalSince(state.viewers[index].lastSeen ?? .distantPast) > 60
+                {
                     state.viewers[index].lastSeen = date
                 }
             }
@@ -574,7 +591,9 @@ final class RemoteMonitoring: ObservableObject {
         return ShareReport(
             isSharing: isSharing, port: port, allowed: rules.map(\.description),
             viewers: viewers.map {
-                .init(name: $0.name, isConnected: connected.contains($0.id), lastSeen: $0.lastSeen)
+                .init(
+                    name: $0.name, isConnected: connected.contains($0.id), lastSeen: $0.lastSeen,
+                    address: $0.address, isNew: $0.isAcknowledged == false)
             }, isRecording: model.isRecordingHistory, problem: trouble)
     }
 }

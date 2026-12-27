@@ -240,7 +240,8 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
     var liveSystem: SystemSample? {
         guard var system = live?.system ?? status?.system else { return nil }
         system.timestamp.addTimeInterval(-clockOffset)
-        return system
+        // A reading cannot be from the future.
+        return system.timestamp.timeIntervalSinceNow < 5 ? system : nil
     }
 
     var latest: Sampler.Snapshot? {
@@ -352,12 +353,21 @@ extension ExplorerWindowData {
         if seconds != 0 {
             for index in copy.system.indices { copy.system[index].date.addTimeInterval(seconds) }
         }
+        // Rows from before the window that reach into it are kept.
+        func belongs(_ date: Date, _ duration: TimeInterval) -> Bool {
+            date <= domain.upperBound.addingTimeInterval(5)
+                && date.addingTimeInterval(duration)
+                    >= domain.lowerBound.addingTimeInterval(-86_400)
+        }
+        copy.system.removeAll { !belongs($0.date, $0.bucketDuration) }
         for index in copy.processes.indices {
             copy.processes[index].process = copy.processes[index].process.shifted(by: seconds)
-            guard seconds != 0 else { continue }
-            for point in copy.processes[index].points.indices {
-                copy.processes[index].points[point].date.addTimeInterval(seconds)
+            if seconds != 0 {
+                for point in copy.processes[index].points.indices {
+                    copy.processes[index].points[point].date.addTimeInterval(seconds)
+                }
             }
+            copy.processes[index].points.removeAll { !belongs($0.date, $0.duration) }
         }
         return copy
     }
@@ -366,8 +376,6 @@ extension ExplorerWindowData {
 extension ExplorerProcess {
     func shifted(by seconds: TimeInterval) -> ExplorerProcess {
         var copy = self
-        copy.name = RemoteText.line(name, limit: 200)
-        copy.executablePath = executablePath.map { RemoteText.line($0, limit: 1100) }
         copy.firstSeen.addTimeInterval(seconds)
         copy.lastSeen.addTimeInterval(seconds)
         return copy
@@ -411,7 +419,8 @@ enum RemoteWording {
                 )
             case .codeExpired:
                 return t(
-                    "The code was not accepted. It may be used or out of date. Make a new one.")
+                    "The code was not accepted. It may be out of date or already used. If you did not use it, check the paired viewers on that Mac, then make a new one."
+                )
             case .localNetworkDenied:
                 return t(
                     "macOS is blocking local network access. Allow it in System Settings > Privacy & Security > Local Network."

@@ -16,6 +16,7 @@ struct DataExplorerView: View {
 
     @State private var sourcePane = 0
     @State private var inspectorPane = 0
+    @State private var processRank = ExplorerProcessRank.cpu
     @State private var showDate = false
     @State private var requestedTime = Date()
     @State private var requestedSeconds = 0
@@ -75,6 +76,9 @@ struct DataExplorerView: View {
             remote.setExplorerVisible(false)
             sampler?.removeGPUConsumer()
             sampler?.removeProcessConsumer()
+        }
+        .onChange(of: explorer.selectedLaneID) { _, lane in
+            processRank = ExplorerProcessRank(lane: lane)
         }
         .onChange(of: monitor.identities) { _, identities in explorer.setSelection(identities) }
         .onChange(of: shown) { _, _ in showChosenMacs() }
@@ -184,18 +188,13 @@ struct DataExplorerView: View {
     private var toolbar: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
-                Label("Explorer", systemImage: "waveform.path.ecg.rectangle").font(.headline)
                 navigationControls
                 Spacer(minLength: 4)
                 workspaceControls
             }
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label("Explorer", systemImage: "waveform.path.ecg.rectangle").font(.headline)
-                    Spacer()
-                    workspaceControls
-                }
                 navigationControls
+                workspaceControls
             }
         }
         .controlSize(.small)
@@ -275,6 +274,7 @@ struct DataExplorerView: View {
                     .disabled(!isLocal)
             } label: {
                 Image(systemName: "ellipsis.circle").frame(width: 24, height: 22)
+                    .accessibilityLabel("Data and tools")
             }
             .menuStyle(.borderlessButton)
             .help("Data and tools")
@@ -302,11 +302,11 @@ struct DataExplorerView: View {
             .pickerStyle(.inline)
         } label: {
             Image(systemName: chartLayout.icon).frame(width: 24, height: 22)
+                .accessibilityLabel("Chart layout")
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
         .help("Chart layout")
-        .accessibilityLabel("Chart layout")
         .accessibilityIdentifier("explorer.chartLayout")
     }
 
@@ -488,7 +488,30 @@ struct DataExplorerView: View {
 
     /// The lanes on screen: the focused one alone, or every enabled lane.
     private var visibleLanes: [ExplorerLane] {
-        explorer.lanes.filter { explorer.focusedLaneID == nil || $0.id == explorer.focusedLaneID }
+        explorer.lanes.filter {
+            (explorer.focusedLaneID == nil || $0.id == explorer.focusedLaneID)
+                && !($0.definition.isProcess && monitor.identities.isEmpty)
+        }
+    }
+
+    /// Process charts are ticked but there is no process to draw in them. One
+    /// line says so, rather than an empty chart for each.
+    private var needsProcesses: Bool {
+        monitor.identities.isEmpty && explorer.focusedLaneID == nil
+            && explorer.lanes.contains(where: \.definition.isProcess)
+    }
+
+    private static let processPromptHeight: CGFloat = 38
+
+    private var processPrompt: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "cpu").foregroundStyle(.secondary)
+            Text("Choose processes to chart them beside the machine.")
+                .foregroundStyle(.secondary).lineLimit(1)
+            Button("Choose Processes") { sourcePane = 1 }.controlSize(.small)
+            Spacer(minLength: 0)
+        }
+        .font(.caption).padding(.horizontal, 14).frame(height: Self.processPromptHeight)
     }
 
     private var chartWorkspace: some View {
@@ -496,26 +519,23 @@ struct DataExplorerView: View {
             let layout = ExplorerLaneLayout(
                 count: visibleLanes.count, size: geometry.size, layout: chartLayout,
                 focused: explorer.focusedLaneID != nil,
-                reserved: explorer.error == nil ? 0 : Self.errorBannerHeight)
+                reserved: (explorer.error == nil ? 0 : Self.errorBannerHeight)
+                    + (needsProcesses ? Self.processPromptHeight : 0))
             ScrollView {
                 LazyVStack(spacing: 0) {
                     errorBanner
-                    if layout.columns > 1 {
-                        LazyVGrid(
-                            columns: Array(
-                                repeating: GridItem(.flexible(), spacing: 0),
-                                count: layout.columns),
-                            spacing: 0
-                        ) {
-                            ForEach(visibleLanes) { lane in
-                                laneCell(lane, height: layout.laneHeight)
+                    // A short last row shares its width, so no cell is empty.
+                    let lanes = visibleLanes
+                    ForEach(
+                        Array(stride(from: 0, to: lanes.count, by: layout.columns)), id: \.self
+                    ) { first in
+                        HStack(spacing: 0) {
+                            ForEach(lanes[first..<min(first + layout.columns, lanes.count)]) {
+                                laneCell($0, height: layout.laneHeight)
                             }
                         }
-                    } else {
-                        ForEach(visibleLanes) { lane in
-                            laneCell(lane, height: layout.laneHeight)
-                        }
                     }
+                    if needsProcesses { processPrompt }
                     if explorer.lanes.isEmpty {
                         ContentUnavailableView(
                             "No metrics selected", systemImage: "chart.xyaxis.line"
@@ -579,7 +599,8 @@ struct DataExplorerView: View {
     }
 
     private func laneView(_ lane: ExplorerLane) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let isSingle = lane.feed.model.series.count == 1
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Button {
                     explorer.selectedLaneID = lane.id
@@ -587,30 +608,37 @@ struct DataExplorerView: View {
                     inspectorPane = 0
                 } label: {
                     Label(lane.definition.title, systemImage: lane.definition.group.icon)
-                        .font(.subheadline.weight(.semibold))
-                }.buttonStyle(.plain)
+                        .font(.subheadline.weight(.semibold)).lineLimit(1)
+                }.buttonStyle(.plain).help("Show this chart in the inspector")
                 Spacer(minLength: 0)
                 scaleControl(lane)
-                if explorer.isComparing {
-                    seriesPicker(lane)
-                } else {
-                    Text(lane.definition.isProcess ? t("Processes") : t("Machine"))
-                        .font(.caption2).foregroundStyle(.secondary)
+                if explorer.isComparing { seriesPicker(lane) }
+                if isSingle {
+                    ExplorerLaneValues(
+                        lane: lane, showsNames: explorer.isComparing || lane.definition.isProcess,
+                        revision: explorer.revision, cursor: explorer.cursor
+                    )
+                    .font(.callout.weight(.semibold))
                 }
                 Button {
                     explorer.focusedLaneID = explorer.focusedLaneID == lane.id ? nil : lane.id
                     explorer.selectedLaneID = lane.id
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right").frame(
-                        width: 24, height: 22)
-                }.buttonStyle(.plain).help("Focus chart")
+                        width: 20, height: 20)
+                }.buttonStyle(.plain).foregroundStyle(.secondary).help("Focus chart")
+                    .accessibilityLabel("Focus chart")
             }
-            if lane.definition.isProcess, monitor.identities.isEmpty {
-                HStack {
-                    Text("No processes selected").font(.caption).foregroundStyle(.secondary)
-                    Button("Add processes") { sourcePane = 1 }.controlSize(.small)
-                }.frame(height: 70)
-            } else {
+            if !isSingle, !lane.feed.model.series.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    ExplorerLaneValues(
+                        lane: lane, showsNames: true, revision: explorer.revision,
+                        cursor: explorer.cursor
+                    )
+                    .font(.caption)
+                }
+            }
+            Group {
                 ExplorerTrendChart(
                     feed: lane.feed, cursor: explorer.cursor,
                     allowsInspection: !explorer.loading && !explorer.preparing,
@@ -621,7 +649,7 @@ struct DataExplorerView: View {
                 }
                 // The lane's height comes from `ExplorerLaneLayout`; the chart
                 // takes whatever its title and legend leave.
-                .frame(minHeight: 100, maxHeight: .infinity)
+                .frame(minHeight: 80, maxHeight: .infinity)
                 .accessibilityIdentifier("explorer.chart.\(lane.id)")
                 if lane.feed.model.series.allSatisfy({
                     !$0.column.values.contains(where: \.isFinite)
@@ -630,21 +658,8 @@ struct DataExplorerView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if !lane.feed.model.series.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 14) {
-                        ForEach(Array(lane.feed.model.series.enumerated()), id: \.offset) {
-                            _, series in
-                            HStack(spacing: 5) {
-                                Circle().fill(series.color).frame(width: 6, height: 6)
-                                Text(series.name).font(.caption2)
-                            }
-                        }
-                    }
-                }
-            }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .padding(.horizontal, 12).padding(.vertical, 7)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(explorer.selectedLaneID == lane.id ? Color.accentColor.opacity(0.035) : .clear)
     }
@@ -678,7 +693,9 @@ struct DataExplorerView: View {
                 }.pickerStyle(.segmented).labelsHidden().padding(10)
             }
             if inspectorPane == 0 {
-                ExplorerValueInspector(explorer: explorer, cursor: explorer.cursor)
+                ExplorerValueInspector(
+                    explorer: explorer, monitor: monitor, cursor: explorer.cursor
+                ) { inspectorPane = 1 }
             } else if inspectorPane == 1 {
                 processInspector
             } else {
@@ -705,10 +722,14 @@ struct DataExplorerView: View {
                     Image(systemName: "scope").frame(width: 24, height: 22)
                 }.help("Inspect processes at cursor")
             }.padding(.horizontal, 12)
+            Picker("Order", selection: $processRank) {
+                ForEach(ExplorerProcessRank.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.menu).controlSize(.small).padding(.horizontal, 12)
             if explorer.inspecting { ProgressView().controlSize(.small) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(explorer.observations) { observation in
+                    ForEach(processRank.ordered(explorer.observations)) { observation in
                         VStack(alignment: .leading, spacing: 5) {
                             HStack {
                                 Text(observation.process.name).font(.callout.weight(.medium))
@@ -785,7 +806,7 @@ struct DataExplorerView: View {
         HStack(spacing: 12) {
             Circle().fill(explorer.followsLive ? .green : .secondary).frame(width: 6, height: 6)
             Text(explorer.followsLive ? t("Following live") : t("Fixed time window"))
-            Text(t("%@ charts", String(explorer.lanes.count)))
+            Text(t("%@ charts", String(visibleLanes.count)))
             if let mac = remote.selectedMac { ExplorerMacNotes(mac: mac) }
             Spacer(minLength: 8)
             if explorer.isComparing {
@@ -856,9 +877,76 @@ struct DataExplorerView: View {
     }
 }
 
+/// What was busiest at the pinned time, by the measure the chosen chart is
+/// about. One click on a chart shows it, one more charts the process.
+private struct ExplorerTopProcesses: View {
+    @ObservedObject var explorer: DataExplorerModel
+    @ObservedObject var monitor: MonitorSelection
+    let lane: ExplorerLane
+    let showAll: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            let rank = ExplorerProcessRank(lane: lane.id)
+            if explorer.observationTime == nil {
+                Label(
+                    "Click a chart to see which processes were busiest at that moment.",
+                    systemImage: "cursorarrow.click"
+                )
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack {
+                    Text(t("Processes then: %@", rank.title))
+                        .font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 4)
+                    if explorer.inspecting { ProgressView().controlSize(.mini) }
+                    Button("Show All", action: showAll).buttonStyle(.link).font(.caption)
+                }
+                let rows = rank.ordered(explorer.observations)
+                ForEach(rows.prefix(6)) { row($0, rank: rank) }
+                if rows.isEmpty, !explorer.inspecting {
+                    Text("No recent process observations at this time")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func row(
+        _ observation: ExplorerProcessObservation, rank: ExplorerProcessRank
+    ) -> some View {
+        let isCharted = monitor.contains(observation.id)
+        return Button {
+            monitor.toggle(observation.id)
+            if !isCharted { explorer.showLane("process.\(rank.rawValue)") }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: isCharted ? "checkmark.circle.fill" : "plus.circle")
+                    .foregroundStyle(
+                        isCharted ? explorer.color(for: observation.id) : .secondary)
+                Text(observation.process.name).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 6)
+                Text(
+                    observation.point.values[rank.metric].map(
+                        ExplorerMetrics.processUnit(rank.metric).format) ?? "--"
+                )
+                .fontWeight(.medium).monospacedDigit()
+            }
+            .font(.callout).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(monitor.isFull && !isCharted)
+        .help(isCharted ? t("Remove from the charts") : t("Chart this process"))
+        .accessibilityAddTraits(isCharted ? .isSelected : [])
+    }
+}
+
 private struct ExplorerValueInspector: View {
     @ObservedObject var explorer: DataExplorerModel
+    let monitor: MonitorSelection
     let cursor: ExplorerCursor
+    let showProcesses: () -> Void
 
     var body: some View {
         ScrollView {
@@ -879,17 +967,26 @@ private struct ExplorerValueInspector: View {
                     }
                     Divider()
                 }
-                if explorer.isComparing {
-                    ExplorerBalanceList(explorer: explorer)
-                    Divider()
-                }
+                let lanes = explorer.lanes.filter { !$0.feed.model.series.isEmpty }
+                let selected =
+                    lanes.first(where: { $0.id == explorer.selectedLaneID }) ?? lanes.first
                 ExplorerCursorValues(
-                    explorer: explorer, laneID: explorer.selectedLaneID,
-                    preparing: explorer.preparing, cursor: cursor)
-                if let lane = explorer.lanes.first(where: { $0.id == explorer.selectedLaneID })
-                    ?? explorer.lanes.first
-                {
-                    Text("Window statistics").font(.subheadline.weight(.semibold))
+                    explorer: explorer,
+                    lanes: explorer.isComparing ? [selected].compactMap { $0 } : lanes,
+                    selectedID: selected?.id, revision: explorer.revision, cursor: cursor)
+                if explorer.isComparing {
+                    Divider()
+                    ExplorerBalanceList(explorer: explorer)
+                }
+                if !explorer.isComparing, let lane = selected {
+                    Divider()
+                    ExplorerTopProcesses(
+                        explorer: explorer, monitor: monitor, lane: lane, showAll: showProcesses)
+                }
+                if let lane = selected {
+                    Divider()
+                    Text(t("%@: visible window", lane.definition.title))
+                        .font(.subheadline.weight(.semibold))
                     if lane.feed.model.discrete {
                         Text("State values are not averaged.").font(.caption).foregroundStyle(
                             .secondary)
@@ -929,101 +1026,152 @@ private struct ExplorerValueInspector: View {
     }
 }
 
-private struct ExplorerCursorValues: View {
-    let explorer: DataExplorerModel
-    /// Not read here. They change when the charts do, so the reading is redrawn
-    /// even if the cursor has not moved, as when another Mac is chosen.
-    let laneID: String?
-    let preparing: Bool
+/// A chart's values at the shared cursor, or its newest ones. Its own view, so
+/// that moving the pointer redraws these and not the charts.
+private struct ExplorerLaneValues: View {
+    let lane: ExplorerLane
+    let showsNames: Bool
+    /// Not read. It changes when the readings do.
+    let revision: Int
     @ObservedObject var cursor: ExplorerCursor
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label(
-                    cursor.pinned ? "Pinned time" : "At cursor",
-                    systemImage: cursor.pinned ? "pin.fill" : "scope"
-                )
-                .font(.caption.weight(.semibold))
-                Spacer()
-                Button {
-                    explorer.stepCursor(-1)
-                } label: {
-                    Image(systemName: "backward.end")
+        let model = lane.feed.model
+        HStack(spacing: 12) {
+            ForEach(Array(model.series.enumerated()), id: \.offset) { _, series in
+                let reading = DataExplorerModel.reading(series, at: cursor.date, model: model)
+                HStack(spacing: 5) {
+                    Circle().fill(series.color).frame(width: 7, height: 7)
+                    if showsNames { Text(series.name).foregroundStyle(.secondary) }
+                    Text(reading.value.map(lane.definition.unit.format) ?? "--").monospacedDigit()
                 }
-                .buttonStyle(.plain).help("Previous sample")
-                Button {
-                    explorer.stepCursor(1)
-                } label: {
-                    Image(systemName: "forward.end")
-                }
-                .buttonStyle(.plain).help("Next sample")
-                Button {
-                    explorer.unpinTime()
-                } label: {
-                    Image(systemName: "pin.slash")
-                }
-                .buttonStyle(.plain).help("Unpin time")
-            }
-            let date = cursor.date ?? explorer.domain.upperBound
-            Text(date, format: .dateTime.year().month(.abbreviated).day().hour().minute().second())
-                .font(.callout.monospacedDigit()).textSelection(.enabled)
-            if let lane = explorer.lanes.first(where: { $0.id == explorer.selectedLaneID })
-                ?? explorer.lanes.first
-            {
-                Text(lane.definition.title).font(.headline)
-                ForEach(Array(lane.feed.model.series.enumerated()), id: \.offset) { _, series in
-                    let reading = DataExplorerModel.reading(
-                        series, at: date,
-                        freshness: lane.feed.model.gapThreshold ?? 15)
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack(spacing: 6) {
-                            Circle().fill(series.color).frame(width: 7, height: 7)
-                            Text(series.name).font(.callout.weight(.semibold))
-                        }
-                        Text(
-                            reading.sourceDuration > 0 ? "Source interval value" : "Recorded value"
-                        )
-                        .font(.caption2).foregroundStyle(.secondary)
-                        Text(reading.value.map(lane.definition.unit.format) ?? t("Unavailable"))
-                            .font(.title3.monospacedDigit())
-                        if let observed = reading.observedAt {
-                            if reading.sourceDuration > 0 {
-                                Text(
-                                    TrendStatistics.intervalText(
-                                        start: observed.timeIntervalSinceReferenceDate,
-                                        end: observed.addingTimeInterval(reading.sourceDuration)
-                                            .timeIntervalSinceReferenceDate)
-                                )
-                                .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                                Text(
-                                    t(
-                                        "Source resolution: %@",
-                                        TrendStatistics.duration(reading.sourceDuration))
-                                )
-                                .font(.caption2).foregroundStyle(.secondary)
-                            } else {
-                                Text(observed, format: .dateTime.hour().minute().second())
-                                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            }
-                            valueRow("Minimum", reading.minimum, unit: lane.definition.unit)
-                            valueRow("Maximum", reading.maximum, unit: lane.definition.unit)
-                        }
-                    }
-                    Divider()
-                }
+                .lineLimit(1).fixedSize()
+                .accessibilityElement(children: .combine)
             }
         }
     }
+}
 
-    private func valueRow(
-        _ title: LocalizedStringKey, _ value: Double?, unit: ExplorerUnit
+/// Every chart's value at one moment. The moment is the pointer's, a pinned
+/// time, or the newest reading.
+private struct ExplorerCursorValues: View {
+    let explorer: DataExplorerModel
+    /// Lanes to list. A comparison lists only the chosen chart.
+    let lanes: [ExplorerLane]
+    let selectedID: String?
+    /// Not read. It changes when the readings do, so they are redrawn even if
+    /// the cursor has not moved.
+    let revision: Int
+    @ObservedObject var cursor: ExplorerCursor
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Label(title, systemImage: icon)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(cursor.pinned ? Color.accentColor : .primary)
+                Spacer()
+                step("Previous sample", icon: "backward.end") { explorer.stepCursor(-1) }
+                step("Next sample", icon: "forward.end") { explorer.stepCursor(1) }
+                step("Unpin time", icon: "pin.slash") { explorer.unpinTime() }
+                    .disabled(!cursor.pinned)
+            }
+            Text(
+                cursor.date ?? newest ?? explorer.domain.upperBound,
+                format: .dateTime.year().month(.abbreviated).day().hour().minute().second()
+            )
+            .font(.callout.monospacedDigit()).textSelection(.enabled)
+            // Side by side when the inspector sits under the charts.
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 210), spacing: 8, alignment: .top)],
+                alignment: .leading, spacing: 1
+            ) { ForEach(lanes) { row($0) } }
+            .padding(.horizontal, -6)
+        }
+    }
+
+    private var title: LocalizedStringKey {
+        if cursor.pinned { return "Pinned time" }
+        if cursor.date != nil { return "At cursor" }
+        return explorer.followsLive ? "Latest" : "End of window"
+    }
+
+    private var icon: String {
+        if cursor.pinned { return "pin.fill" }
+        return cursor.date == nil && explorer.followsLive
+            ? "dot.radiowaves.left.and.right" : "scope"
+    }
+
+    private var newest: Date? {
+        lanes.flatMap { $0.feed.model.series.compactMap(\.column.times.last) }.max()
+            .map(Date.init(timeIntervalSinceReferenceDate:))
+    }
+
+    private func step(
+        _ title: LocalizedStringKey, icon: String, action: @escaping () -> Void
     ) -> some View {
-        HStack {
-            Text(title).foregroundStyle(.secondary)
-            Spacer()
-            Text(value.map(unit.format) ?? t("Not recorded")).monospacedDigit()
-        }.font(.caption)
+        Button(action: action) { Image(systemName: icon).frame(width: 18, height: 18) }
+            .buttonStyle(.plain).help(title).accessibilityLabel(title)
+    }
+
+    private func row(_ lane: ExplorerLane) -> some View {
+        let model = lane.feed.model
+        let isSelected = lane.id == selectedID
+        return Button {
+            explorer.selectedLaneID = lane.id
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                if model.series.count == 1, !explorer.isComparing, !lane.definition.isProcess {
+                    line(model.series[0], name: lane.definition.title, lane: lane)
+                } else {
+                    Text(lane.definition.title).font(.caption).foregroundStyle(.secondary)
+                    ForEach(Array(model.series.enumerated()), id: \.offset) { _, series in
+                        line(series, name: series.name, lane: lane)
+                    }
+                }
+            }
+            .padding(.horizontal, 6).padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                isSelected ? Color.accentColor.opacity(0.12) : .clear,
+                in: RoundedRectangle(cornerRadius: 6)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func line(
+        _ series: TrendSurfaceSeries, name: String, lane: ExplorerLane
+    ) -> some View {
+        let reading = DataExplorerModel.reading(series, at: cursor.date, model: lane.feed.model)
+        return HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Circle().fill(series.color).frame(width: 7, height: 7)
+            Text(name).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 6)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(reading.value.map(lane.definition.unit.format) ?? "--")
+                    .fontWeight(.medium).monospacedDigit()
+                // Only an average has a range of its own.
+                if reading.sourceDuration > 0, let low = reading.minimum,
+                    let high = reading.maximum, low != high
+                {
+                    Text(
+                        t(
+                            "%1$@ to %2$@", lane.definition.unit.format(low),
+                            lane.definition.unit.format(high))
+                    )
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+        }
+        .font(.callout)
+        .help(
+            reading.sourceDuration > 0
+                ? t("Average over %@", TrendStatistics.duration(reading.sourceDuration))
+                : t("Recorded value"))
     }
 }
 
@@ -1138,11 +1286,11 @@ enum ExplorerCSV {
 /// no layout fits without scrolling, the one with the fewest rows does.
 /// A focused lane fills the workspace with no cap: focus asks for big.
 struct ExplorerLaneLayout: Equatable {
-    /// About the old fixed lane (a 165 pt chart plus its title and legend), so
-    /// a busy Explorer never draws smaller charts than it used to.
-    static let minimumHeight: CGFloat = 240
+    /// A title, a line of values and a plot about 110 pt high: the shortest
+    /// that still shows shape, so a small window holds six charts.
+    static let minimumHeight: CGFloat = 170
     static let maximumHeight: CGFloat = 520
-    static let minimumColumnWidth: CGFloat = 370
+    static let minimumColumnWidth: CGFloat = 340
     static let targetAspect: CGFloat = 2.5
 
     var columns: Int

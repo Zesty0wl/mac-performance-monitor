@@ -140,10 +140,22 @@ public struct RemoteStatus: Codable, Sendable {
         copy.appVersion = RemoteText.line(appVersion, limit: 30)
         copy.machineInterval = interval(machineInterval, 15)
         copy.processInterval = interval(processInterval, 60)
-        copy.alerts = alerts.prefix(50).map { alert in
+        if !time.isPlausible { copy.time = Date(timeIntervalSince1970: 0) }
+        if system?.timestamp.isPlausible == false { copy.system = nil }
+        copy.unreadableProcesses = max(0, unreadableProcesses)
+        copy.alerts = alerts.prefix(50).filter { alert in
+            alert.date.isPlausible
+                && [alert.evidence, alert.previousNotification].allSatisfy {
+                    guard let evidence = $0 else { return true }
+                    return evidence.start.isPlausible && evidence.end.isPlausible
+                        && evidence.start <= evidence.end
+                }
+        }.map { alert in
             var alert = alert
             alert.title = RemoteText.line(alert.title, limit: 200)
             alert.body = RemoteText.line(alert.body, limit: 600)
+            alert.processName = alert.processName.map { RemoteText.line($0, limit: 200) }
+            alert.executablePath = nil
             return alert
         }
         return copy
@@ -217,7 +229,7 @@ enum RemoteFrame {
     static func encode<Value: Encodable>(_ value: Value, compress: Bool) throws -> Data {
         let encoder = JSONEncoder()
         encoder.nonConformingFloatEncodingStrategy = .convertToString(
-            positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+            positiveInfinity: "nan", negativeInfinity: "nan", nan: "nan")
         var body = try encoder.encode(value)
         guard body.count <= maximumExpandedReply else { throw Failure.tooLarge }
         var expanded = 0
@@ -269,9 +281,11 @@ enum RemoteFrame {
             guard written == expanded else { throw Failure.damaged }
             json = output
         }
+        guard RemoteNumbers.areUsable(json) else { throw Failure.damaged }
         let decoder = JSONDecoder()
+        // "nan" is a reading that could not be taken. Nothing is infinite.
         decoder.nonConformingFloatDecodingStrategy = .convertFromString(
-            positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+            positiveInfinity: "never", negativeInfinity: "-never", nan: "nan")
         return try decoder.decode(type, from: json)
     }
 }

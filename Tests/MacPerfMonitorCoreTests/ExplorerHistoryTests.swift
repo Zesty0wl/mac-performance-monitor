@@ -44,6 +44,49 @@ final class ExplorerHistoryTests: XCTestCase {
         }
     }
 
+    func testAnIdleProcessThatHoldsTheMemoryIsKept() {
+        let now = Date(timeIntervalSince1970: 1_700_000_400)
+        let rows = (0..<300).map { index in
+            let sample = Make.process(
+                timestamp: now, pid: Int32(index + 10), startTime: now, name: "p\(index)",
+                footprint: index == 299 ? 90_000_000_000 : 1000, cpu: Double(300 - index) / 10)
+            return ExplorerProcessObservation(
+                process: ExplorerProcess(sample: sample),
+                point: ExplorerProcessPoint(sample: sample))
+        }
+        let kept = SampleStore.busiest(rows)
+        XCTAssertTrue(kept.contains { $0.process.name == "p299" })
+        XCTAssertEqual(kept.first?.process.name, "p0")
+        XCTAssertLessThan(kept.count, 300)
+    }
+
+    func testAShortWindowUsesRawRowsWhenNothingOlderWasKept() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("explorer-tier-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try SampleStore(url: directory.appendingPathComponent("history.sqlite"))
+        let start = Date(timeIntervalSince1970: 1_700_000_400)
+        for offset in stride(from: 0.0, to: 600, by: 10) {
+            try store.insert(
+                systemSample: Make.system(
+                    timestamp: start.addingTimeInterval(offset), pressurePercent: 20))
+        }
+        try Retention.run(store.databasePool, now: start.addingTimeInterval(600))
+        let end = start.addingTimeInterval(600)
+        let fresh = try store.explorerWindow(end.addingTimeInterval(-1800)...end, identities: [])
+        XCTAssertEqual(fresh.granularity, .raw)
+        XCTAssertEqual(fresh.system.count, 60)
+        // Once older rows have been summarised, the summary is the fuller record.
+        try store.databasePool.write { db in
+            try db.execute(
+                sql: "DELETE FROM system_samples WHERE timestamp < ?",
+                arguments: [start.timeIntervalSince1970 + 300])
+        }
+        let aged = try store.explorerWindow(end.addingTimeInterval(-1800)...end, identities: [])
+        XCTAssertEqual(aged.granularity, .minute)
+    }
+
     func testChangedRecordingPolicyDoesNotHideAnOlderWideBucket() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("explorer-width-\(UUID().uuidString)", isDirectory: true)

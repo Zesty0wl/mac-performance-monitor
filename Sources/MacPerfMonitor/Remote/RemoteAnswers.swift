@@ -17,20 +17,22 @@ final class RemoteAnswers: @unchecked Sendable {
     private let url: URL
     private var reader: ExplorerHistoryReader?
     private let lock = NSLock()
-    private var running: (id: Int, reader: ExplorerHistoryReader)?
+    private var running: (id: Int, reader: ExplorerHistoryReader, ticket: RemoteTicket)?
     private var lastID = 0
 
     init(url: URL = MacPerfMonitorDatabase.defaultURL()) { self.url = url }
 
     func history(
-        _ call: RemoteCall, machineInterval: TimeInterval, processInterval: TimeInterval,
-        reply: @escaping @Sendable (RemoteReply) -> Void
+        _ call: RemoteCall, ticket: RemoteTicket, machineInterval: TimeInterval,
+        processInterval: TimeInterval, reply: @escaping @Sendable (RemoteReply) -> Void
     ) {
         queue.async { [self] in
+            // The viewer may have gone while this waited its turn.
+            guard !ticket.isCancelled else { return reply(.failed(.failed)) }
             do {
                 if reader == nil { reader = try ExplorerHistoryReader(url: url) }
                 guard let reader else { return reply(.failed(.historyUnavailable)) }
-                let id = begin(reader)
+                let id = begin(reader, ticket)
                 defer { end(id) }
                 reply(
                     try Self.read(
@@ -42,6 +44,7 @@ final class RemoteAnswers: @unchecked Sendable {
                 reply(.failed(.historyUnavailable))
             } catch {
                 let interrupted = "\(error)".localizedCaseInsensitiveContains("interrupt")
+                guard !ticket.isCancelled else { return reply(.failed(.failed)) }
                 AppLog.remote.error("history request failed: \(error, privacy: .public)")
                 reply(.failed(interrupted ? .tooSlow : .failed))
             }
@@ -51,17 +54,30 @@ final class RemoteAnswers: @unchecked Sendable {
     /// Closes the database when sharing stops.
     func close() { queue.async { self.reader = nil } }
 
-    private func begin(_ reader: ExplorerHistoryReader) -> Int {
-        lock.withLock {
+    private func begin(_ reader: ExplorerHistoryReader, _ ticket: RemoteTicket) -> Int {
+        let id = lock.withLock {
             lastID += 1
-            running = (lastID, reader)
-            let id = lastID
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.timeLimit) {
-                self.lock.withLock {
-                    if self.running?.id == id { self.running?.reader.interrupt() }
-                }
-            }
-            return id
+            running = (lastID, reader, ticket)
+            return lastID
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.timeLimit) {
+            [weak self] in self?.interrupt(id)
+        }
+        ticket.onCancel { [weak self] in self?.interrupt(id) }
+        return id
+    }
+
+    /// Repeats until the request ends: SQLite ignores an interrupt that lands
+    /// between two of its queries.
+    private func interrupt(_ id: Int) {
+        let isRunning = lock.withLock {
+            guard running?.id == id else { return false }
+            running?.reader.interrupt()
+            return true
+        }
+        guard isRunning else { return }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            self?.interrupt(id)
         }
     }
 

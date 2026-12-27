@@ -12,6 +12,13 @@ final class ExplorerCursor: ObservableObject {
         publish(date)
     }
 
+    /// Keeps the cursor under a pointer that is not moving while the charts
+    /// scroll beneath it.
+    func follow(by seconds: TimeInterval) {
+        guard !pinned, let date, seconds.isFinite, seconds != 0 else { return }
+        publish(date.addingTimeInterval(seconds))
+    }
+
     func pin(_ date: Date) {
         pinned = true
         publish(date)
@@ -90,6 +97,7 @@ struct ExplorerTrendChart: NSViewRepresentable {
 
     static func dismantleNSView(_ view: TrendSurfaceView, coordinator: Coordinator) {
         coordinator.detach()
+        view.endHover()
         view.onTimeHover = nil
         view.onTimePin = nil
         view.onTimeZoom = nil

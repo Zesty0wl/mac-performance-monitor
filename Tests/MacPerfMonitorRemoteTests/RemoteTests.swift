@@ -253,12 +253,13 @@ final class RemoteConnectionTests: XCTestCase {
 
     private func startHost(
         rules: [String] = ["127.0.0.1"], viewers: [PairedViewer] = [],
-        limits: RemoteHost.Limits = .init(), port: UInt16 = 48_200
+        limits: RemoteHost.Limits = .init(), port: UInt16 = 48_200,
+        answer: RemoteHost.Answer? = nil
     ) async throws -> (RemoteHost, Log, UInt16) {
         let log = Log()
         let host = RemoteHost(
             identity: hostIdentity, limits: limits,
-            answer: { call, reply in
+            answer: answer ?? { call, _, reply in
                 log.called()
                 switch call {
                 case .status: reply(.status(Self.status()))
@@ -349,7 +350,9 @@ final class RemoteConnectionTests: XCTestCase {
     }
 
     func testAWrongSecretPairsNobodyAndClosesTheCode() async throws {
-        let (host, log, port) = try await startHost()
+        var limits = RemoteHost.Limits()
+        limits.arrivals = 1000
+        let (host, log, port) = try await startHost(limits: limits)
         let real = host.openPairing(port: port, addresses: [loopback], hostName: "")
         let guess = PairingCode(
             fingerprint: real.fingerprint, port: port, addresses: [loopback], hostName: "")
@@ -483,6 +486,122 @@ final class RemoteConnectionTests: XCTestCase {
         XCTAssertGreaterThan(Date().timeIntervalSince(start), 0.35)
     }
 
+    func testReconnectingDoesNotResetTheRate() async throws {
+        var limits = RemoteHost.Limits()
+        limits.burst = 2
+        limits.requestsPerSecond = 10
+        let (_, _, port) = try await startHost(viewers: [viewer()], limits: limits)
+        let start = Date()
+        for _ in 0..<7 {
+            let client = try await RemoteClient.connect(
+                to: try mac(port: port), identity: viewerIdentity)
+            _ = try await client.send(.status)
+            client.close()
+        }
+        XCTAssertGreaterThan(Date().timeIntervalSince(start), 0.35)
+    }
+
+    func testAViewerReadsHistoryOneAtATimeAndItsReadsStopWhenItGoes() async throws {
+        final class Work: @unchecked Sendable {
+            let lock = NSLock()
+            var open: [(RemoteTicket, @Sendable (RemoteReply) -> Void)] = []
+            var count: Int { lock.withLock { open.count } }
+        }
+        let work = Work()
+        let (_, _, port) = try await startHost(
+            viewers: [viewer()],
+            answer: { _, ticket, reply in work.lock.withLock { work.open.append((ticket, reply)) } }
+        )
+        let mac = try mac(port: port)
+        let one = try await RemoteClient.connect(to: mac, identity: viewerIdentity)
+        let two = try await RemoteClient.connect(to: mac, identity: viewerIdentity)
+        let call = RemoteCall.search(from: Date(), to: Date(), query: "")
+        let first = Task { try? await one.send(call) }
+        await wait("first read") { work.count == 1 }
+        let second = Task { try? await two.send(call) }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(work.count, 1, "two reads ran at once")
+        one.close()
+        await wait("cancelled") { work.open[0].0.isCancelled }
+        work.open[0].1(.failed(.failed))
+        await wait("second read") { work.count == 2 }
+        work.open[1].1(.search([]))
+        guard case .search = await second.value else { return XCTFail("no answer") }
+        _ = await first.value
+        two.close()
+    }
+
+    func testAnAddressThatConnectsTooOftenIsTurnedAway() async throws {
+        var limits = RemoteHost.Limits()
+        limits.arrivals = 3
+        limits.arrivalsPerSecond = 0.01
+        let (_, _, port) = try await startHost(viewers: [viewer()], limits: limits)
+        for _ in 0..<3 {
+            let client = try await RemoteClient.connect(
+                to: try mac(port: port), identity: viewerIdentity)
+            _ = try await client.send(.status)
+            client.close()
+        }
+        await assertRefused(try mac(port: port), as: viewerIdentity, "too many connections")
+    }
+
+    /// A Mac that sends whatever it is told to, once a request arrives.
+    private func startRogue(sending bytes: Data, first: Bool) async throws -> (NWListener, UInt16) {
+        let queue = DispatchQueue(label: "rogue")
+        let listener = try NWListener(
+            using: try RemoteTransport.parameters(identity: hostIdentity, queue: queue) { _ in true }
+        )
+        listener.newConnectionHandler = { connection in
+            connection.stateUpdateHandler = {
+                guard case .ready = $0 else { return }
+                let send: @Sendable () -> Void = {
+                    connection.send(content: bytes, completion: .contentProcessed { _ in })
+                }
+                if first { return send() }
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { _, _, _, _ in
+                    send()
+                }
+            }
+            connection.start(queue: queue)
+        }
+        let ready = expectation(description: "rogue ready")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.start(queue: queue)
+        await fulfillment(of: [ready], timeout: 5)
+        return (listener, try XCTUnwrap(listener.port?.rawValue))
+    }
+
+    func testAViewerHangsUpOnAnswersItDidNotAskForOrThatAreTooLong() async throws {
+        let mega = 1024 * 1024
+        let cases: [(Data, Bool)] = [
+            (RemoteFrame.header(length: 2 * mega, expanded: 0), false),
+            (RemoteFrame.header(length: 1000, expanded: 90 * mega), false),
+            (
+                try RemoteFrame.encode(
+                    RemoteResponse(id: 999, reply: .search([])), compress: false), false
+            ),
+            (
+                try RemoteFrame.encode(
+                    RemoteResponse(id: 1, reply: .status(Self.status())), compress: false), true
+            ),
+        ]
+        for (index, item) in cases.enumerated() {
+            let (listener, port) = try await startRogue(sending: item.0, first: item.1)
+            defer { listener.cancel() }
+            let start = Date()
+            do {
+                let client = try await RemoteClient.connect(
+                    to: try mac(port: port), identity: viewerIdentity)
+                if item.1 { try await Task.sleep(for: .milliseconds(300)) }
+                _ = try await client.send(.status, timeout: 5)
+                XCTFail("case \(index) was accepted")
+            } catch {
+                XCTAssertNotEqual(error as? RemoteConnectionError, .timedOut, "case \(index)")
+            }
+            XCTAssertLessThan(Date().timeIntervalSince(start), 4, "case \(index)")
+        }
+    }
+
     func testAnIdleConnectionIsClosed() async throws {
         var limits = RemoteHost.Limits()
         limits.idle = 1
@@ -498,6 +617,61 @@ final class RemoteConnectionTests: XCTestCase {
     }
 }
 
+final class RemoteChecksTests: XCTestCase {
+    private static func sample(_ date: Date) -> SystemSample {
+        SystemSample(
+            timestamp: date, totalRAM: 1, free: 0, active: 0, inactive: 0, wired: 0,
+            speculative: 0, compressed: 0, appMemory: 0, cachedFiles: 0, swapTotal: 0, swapUsed: 0,
+            pressureLevel: .normal, pressurePercent: 0, pageIns: 0, pageOuts: 0, compressions: 0,
+            decompressions: 0)
+    }
+
+    private func point(_ seconds: Double, width: Double = 0) -> SystemHistoryPoint {
+        var point = SystemHistoryPoint(
+            sample: Self.sample(Date(timeIntervalSince1970: seconds)))
+        point.bucketDuration = width
+        return point
+    }
+
+    func testRowsOutOfOrderOrWithImpossibleTimesAreDropped() {
+        let base = 1_798_000_000.0
+        let rows = [
+            point(base), point(base - 5), point(.nan), point(.infinity), point(1e300),
+            point(base + 1, width: -1), point(base + 2, width: .nan), point(base + 3, width: 1e9),
+            point(base + 4), point(base + 4), point(base + 5, width: 60),
+        ]
+        let data = ExplorerWindowData(
+            domain: Date(timeIntervalSince1970: base)...Date(timeIntervalSince1970: base + 9),
+            granularity: .raw, system: rows, processes: [])
+        guard case .window(let checked) = RemoteReply.window(data).checked() else {
+            return XCTFail("wrong reply")
+        }
+        XCTAssertEqual(
+            checked.system.map { $0.date.timeIntervalSince1970 - base }, [0, 4, 5])
+    }
+
+    func testALiveReadingWithAnImpossibleTimeIsDropped() {
+        for seconds in [Double.nan, .infinity, -1e300, 1e300] {
+            let sample = Self.sample(Date(timeIntervalSince1970: seconds))
+            guard
+                case .live(let live) = RemoteReply.live(.init(system: sample, processes: []))
+                    .checked()
+            else { return XCTFail("wrong reply") }
+            XCTAssertNil(live.system)
+        }
+    }
+
+    func testNumbersTooLargeToBeReadingsAreRefused() {
+        for good in [
+            #"{"a":123456789012345678,"b":1.5e-300,"c":"99999999999999999999","d":-1e17}"#,
+            #"{"a\"1e99":0.1234567890123456789012}"#, "[]", "",
+        ] { XCTAssertTrue(RemoteNumbers.areUsable(Data(good.utf8)), good) }
+        for bad in ["[1e300]", "[1234567890123456789]", "[-1E+30]", #"{"a":"x","b":9e18}"#] {
+            XCTAssertFalse(RemoteNumbers.areUsable(Data(bad.utf8)), bad)
+        }
+    }
+}
+
 final class ShareControlTests: XCTestCase {
     private func directory() throws -> URL {
         let url = URL(fileURLWithPath: "/tmp/mpm-\(UUID().uuidString.prefix(8))")
@@ -506,7 +680,7 @@ final class ShareControlTests: XCTestCase {
         return url
     }
 
-    private func ask(requirement: String?) throws -> ShareAnswer {
+    private func ask(requirement: String?, app: String?) throws -> ShareAnswer {
         let directory = try directory()
         let server = ShareControlServer(directory: directory, requirement: requirement) {
             command, reply in
@@ -523,7 +697,8 @@ final class ShareControlTests: XCTestCase {
         usleep(50_000)
         let mode = try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions]
         XCTAssertEqual(mode as? Int, 0o600)
-        return try ShareControl.send(.remove(name: "Office"), directory: directory)
+        return try ShareControl.send(
+            .remove(name: "Office"), directory: directory, requirement: app)
     }
 
     func testAnswersOnlyACallerThatMeetsTheRequirement() throws {
@@ -535,17 +710,23 @@ final class ShareControlTests: XCTestCase {
         SecCodeCopyDesignatedRequirement(try XCTUnwrap(fixed), [], &own)
         var text: CFString?
         SecRequirementCopyString(try XCTUnwrap(own), [], &text)
-        guard case .report = try ask(requirement: try XCTUnwrap(text) as String) else {
+        let mine = try XCTUnwrap(text) as String
+        for app in [nil, "identifier \"someone.else\" and anchor apple generic"] {
+            XCTAssertThrowsError(try ask(requirement: mine, app: app)) {
+                guard case ShareControl.Failure.notTheApp = $0 else { return XCTFail("\($0)") }
+            }
+        }
+        guard case .report = try ask(requirement: mine, app: mine) else {
             return XCTFail("refused a caller that meets the requirement")
         }
         for requirement in [nil, "identifier \"someone.else\" and anchor apple generic"] {
-            guard case .refused = try ask(requirement: requirement) else {
+            guard case .refused = try ask(requirement: requirement, app: mine) else {
                 return XCTFail("answered a caller that does not meet the requirement")
             }
         }
     }
 
     func testSaysWhenTheAppIsNotRunning() throws {
-        XCTAssertThrowsError(try ShareControl.send(.status, directory: try directory()))
+        XCTAssertThrowsError(try ShareControl.send(.status, directory: try directory(), requirement: nil))
     }
 }

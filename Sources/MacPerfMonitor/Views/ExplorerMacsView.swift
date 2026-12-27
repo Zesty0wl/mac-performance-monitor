@@ -233,63 +233,94 @@ struct ExplorerMacNotes: View {
     }
 }
 
-/// How evenly the compared Macs share the selected chart's work.
+/// Each Mac's average for every chart, as bars, so that an uneven one stands
+/// out without reading the numbers.
 struct ExplorerBalanceList: View {
     @ObservedObject var explorer: DataExplorerModel
 
     var body: some View {
-        if let lane = explorer.lanes.first(where: { $0.id == explorer.selectedLaneID })
-            ?? explorer.lanes.first, let shares = explorer.shares[lane.id]
-        {
-            let unit = lane.definition.unit
-            let known = shares.compactMap(\.average)
-            VStack(alignment: .leading, spacing: 10) {
-                Text(lane.id == "gpu" ? "GPU balance" : "Average for each Mac")
-                    .font(.subheadline.weight(.semibold))
-                ForEach(shares.sorted { ($0.average ?? -1) > ($1.average ?? -1) }) { share in
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        Circle().fill(explorer.color(forMac: share.id)).frame(width: 7, height: 7)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(share.name).font(.callout).lineLimit(1)
-                            if !share.chip.isEmpty {
-                                Text(share.chip).font(.caption2).foregroundStyle(.secondary)
-                            }
-                            if let problem = explorer.comparisonProblems[share.id] {
-                                Text(problem).font(.caption2).foregroundStyle(.orange)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        Spacer(minLength: 6)
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(share.average.map(unit.format) ?? t("No data"))
-                                .font(.callout.monospacedDigit())
-                            if let watts = share.gpuWatts {
-                                Text(ExplorerUnit.watts.format(watts))
-                                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                }
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Average for each Mac").font(.subheadline.weight(.semibold))
+            ForEach(explorer.lanes) { lane in
+                if let shares = explorer.shares[lane.id] { section(lane, shares) }
+            }
+            if explorer.lanes.contains(where: { $0.id == "gpu" }) {
+                Text(
+                    "Averages cover the visible time. GPU use is a share of each Mac's own GPU, so the same figure on a larger GPU is more work."
+                )
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityIdentifier("explorer.balance")
+    }
+
+    private func section(_ lane: ExplorerLane, _ shares: [ComparedShare]) -> some View {
+        let unit = lane.definition.unit
+        let known = shares.compactMap(\.average)
+        let odd = ComparedShare.odd(shares, unit: unit)
+        let full = lane.definition.fixedDomain?.upperBound ?? known.max() ?? 0
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Button(lane.definition.title) { explorer.selectedLaneID = lane.id }
+                    .buttonStyle(.plain).font(.caption.weight(.semibold))
+                Spacer(minLength: 6)
                 if known.count > 1, let low = known.min(), let high = known.max() {
-                    LabeledContent("Highest minus lowest", value: spread(high - low, unit: unit))
-                        .font(.caption.monospacedDigit())
-                }
-                if lane.id == "gpu" {
-                    Text(
-                        "Averages cover the visible time. GPU use is a share of each Mac's own GPU, so the same figure on a larger GPU is more work."
-                    )
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    Text(t("Spread %@", spread(high - low, unit: unit)))
+                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                        .help("Highest minus lowest")
                 }
             }
-            .accessibilityIdentifier("explorer.balance")
+            ForEach(shares) { share in
+                row(share, full: full, unit: unit, away: odd?.id == share.id ? odd?.by : nil)
+            }
         }
+    }
+
+    private func row(
+        _ share: ComparedShare, full: Double, unit: ExplorerUnit, away: Double?
+    ) -> some View {
+        let color = explorer.color(forMac: share.id)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(share.name).lineLimit(1)
+                Spacer(minLength: 6)
+                if let watts = share.gpuWatts {
+                    Text(ExplorerUnit.watts.format(watts)).foregroundStyle(.secondary)
+                }
+                Text(share.average.map(unit.format) ?? t("No data")).fontWeight(.medium)
+            }
+            .font(.callout.monospacedDigit())
+            Capsule().fill(.quaternary).frame(height: 5)
+                .overlay(alignment: .leading) {
+                    GeometryReader { geometry in
+                        let part = full > 0 ? min(1, max(0, (share.average ?? 0) / full)) : 0
+                        Capsule().fill(color).frame(width: geometry.size.width * part)
+                    }
+                }
+                .accessibilityHidden(true)
+            if let away {
+                Label(
+                    away < 0
+                        ? t("%@ below the others", spread(-away, unit: unit))
+                        : t("%@ above the others", spread(away, unit: unit)),
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .font(.caption).foregroundStyle(.orange)
+            }
+            if let problem = explorer.comparisonProblems[share.id] {
+                Text(problem).font(.caption2).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .help(share.chip)
+        .accessibilityElement(children: .combine)
     }
 
     private func spread(_ value: Double, unit: ExplorerUnit) -> String {
         if case .percent = unit { return t("%@ points", String(format: "%.1f", value)) }
-        if case .celsius = unit { return String(format: "%.1f°", value) }
+        if case .celsius = unit { return String(format: "%.1f\u{B0}", value) }
         return unit.format(value)
     }
 }

@@ -62,9 +62,10 @@ enum RemoteTransport {
         return leaf.map(Fingerprint.init(certificate:))
     }
 
-    /// Reads one message, refusing any longer than `limit` before reading it.
+    /// Reads one message, once `allows` has accepted its length and its size
+    /// when expanded.
     static func receive(
-        _ connection: NWConnection, limit: Int,
+        _ connection: NWConnection, allows: @escaping @Sendable (Int, Int) -> Bool,
         completion: @escaping @Sendable (Result<(body: Data, expanded: Int), Error>) -> Void
     ) {
         connection.receive(
@@ -74,7 +75,7 @@ enum RemoteTransport {
             guard let header, let size = RemoteFrame.lengths(header) else {
                 return completion(.failure(error ?? RemoteConnectionError.disconnected))
             }
-            guard size.length > 0, size.length <= limit else {
+            guard size.length > 0, allows(size.length, size.expanded) else {
                 return completion(.failure(RemoteFrame.Failure.tooLarge))
             }
             connection.receive(

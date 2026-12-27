@@ -106,7 +106,9 @@ public struct PairingCode: Equatable, Sendable {
 /// The one code a shared Mac may have open. It ends when it is used, when it
 /// expires, or after a few wrong answers.
 struct PairingSession {
-    static let maximumFailures = 5
+    /// The secret cannot be guessed, so this only bounds the work. A low
+    /// number would let anyone on the network end every code as it is made.
+    static let maximumFailures = 100
     let code: PairingCode
     let expires: Date
     private(set) var failures = 0

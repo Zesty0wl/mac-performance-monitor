@@ -129,6 +129,42 @@ struct ExplorerLaneDefinition: Identifiable {
     }
 }
 
+/// How processes are ranked at a chosen moment.
+enum ExplorerProcessRank: String, CaseIterable, Identifiable {
+    case cpu, footprint, gpu, network, energyImpact
+    var id: String { rawValue }
+
+    var metric: ExplorerProcessMetric {
+        switch self {
+        case .cpu: return .cpu
+        case .footprint: return .footprint
+        case .gpu: return .gpu
+        case .network: return .network
+        case .energyImpact: return .energyImpact
+        }
+    }
+
+    var title: String { ExplorerMetrics.processTitle(metric) }
+
+    /// The ranking that explains a chart. Disk has none: only running totals
+    /// are recorded for each process, so CPU stands in and is named as such.
+    init(lane: String) {
+        switch lane {
+        case "pressure", "memory", "swap", "process.footprint", "process.resident":
+            self = .footprint
+        case "gpu", "power", "aneTime", "process.gpu": self = .gpu
+        case "network", "process.network": self = .network
+        case "charge", "batteryPower", "process.energyImpact": self = .energyImpact
+        default: self = .cpu
+        }
+    }
+
+    func ordered(_ rows: [ExplorerProcessObservation]) -> [ExplorerProcessObservation] {
+        rows.filter { ($0.point.values[metric] ?? 0) > 0 }
+            .sorted { ($0.point.values[metric] ?? 0) > ($1.point.values[metric] ?? 0) }
+    }
+}
+
 enum ExplorerMetrics {
     static let defaultIDs: Set<String> = [
         "cpu", "pressure", "network", "disk", "die", "process.cpu", "process.footprint",

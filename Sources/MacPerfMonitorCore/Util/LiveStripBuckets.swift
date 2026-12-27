@@ -101,7 +101,8 @@ public enum LiveStripBuckets {
     /// The bucket index that holds time `t` for buckets of `width` seconds.
     @inlinable
     public static func index(of t: Double, width: Double) -> Int {
-        Int((t / width).rounded(.down))
+        // Out of range or not a number would trap in the conversion.
+        Int(exactly: (t / width).rounded(.down)) ?? 0
     }
 
     /// Extremes for every non-empty bucket in `first...last`, from chronological

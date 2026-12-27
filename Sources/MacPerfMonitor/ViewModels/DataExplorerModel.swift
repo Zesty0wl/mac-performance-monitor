@@ -26,6 +26,33 @@ struct ComparedShare: Identifiable, Equatable {
     /// Average GPU power, shown beside GPU use: the same share of a larger
     /// GPU is more work.
     var gpuWatts: Double?
+
+    /// The Mac that stands well apart from the rest, if there is one. It needs
+    /// three Macs, since with two neither is the odd one, and a unit that
+    /// means the same on each: 20 W is much for one Mac and little for another.
+    static func odd(_ shares: [ComparedShare], unit: ExplorerUnit) -> (id: String, by: Double)? {
+        let least: Double
+        switch unit {
+        case .percent, .index: least = 15
+        case .celsius: least = 12
+        default: return nil
+        }
+        let known = shares.compactMap { share in share.average.map { (share.id, $0) } }
+        guard known.count > 2 else { return nil }
+        func middle(_ values: [Double]) -> Double {
+            let sorted = values.sorted()
+            let half = sorted.count / 2
+            return sorted.count % 2 == 1 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2
+        }
+        return known.compactMap { id, value -> (id: String, by: Double)? in
+            let others = known.filter { $0.0 != id }.map(\.1)
+            let centre = middle(others)
+            let spread = others.map { abs($0 - centre) }.max() ?? 0
+            let distance = value - centre
+            // Apart from the others, and further than they are from each other.
+            return abs(distance) >= max(least, spread * 3) ? (id, distance) : nil
+        }.max { abs($0.by) < abs($1.by) }
+    }
 }
 
 struct ExplorerReading {
@@ -93,6 +120,8 @@ final class DataExplorerModel: ObservableObject {
     private var needsChartReplacement = false
     private var publishedFullScale: Set<String> = []
     private var tailInFlight = false
+    /// Counts redraws, so a view of the readings knows when they are new.
+    private(set) var revision = 0
     /// When each Mac's saved rows were last asked for; "" is the single Mac.
     private var tailAsked: [String: Date] = [:]
     /// The refresh rate chosen in the toolbar.
@@ -274,7 +303,8 @@ final class DataExplorerModel: ObservableObject {
             tailAsked[mac.id] = Date()
             let request = generation
             let last = comparedSystems[mac.id]?.last?.date ?? domain.lowerBound
-            let start = max(domain.lowerBound, last.addingTimeInterval(-120))
+            let start = min(
+                domain.upperBound, max(domain.lowerBound, last.addingTimeInterval(-120)))
             mac.source.loadExplorerWindow(domain: start...domain.upperBound, identities: []) {
                 [weak self] result in
                 guard let self, request == self.generation else { return }
@@ -406,6 +436,11 @@ final class DataExplorerModel: ObservableObject {
         }
         selectedProcesses.removeAll { !identities.contains($0.id) }
         if reload { refresh() }
+    }
+
+    func showLane(_ id: String) {
+        guard !enabled.contains(id) else { return }
+        toggleLane(id)
     }
 
     func toggleLane(_ id: String) {
@@ -724,8 +759,11 @@ final class DataExplorerModel: ObservableObject {
         tailAsked[""] = Date()
         let request = generation
         let end = domain.upperBound
-        let start = max(
-            domain.lowerBound, (system.last?.date ?? domain.lowerBound).addingTimeInterval(-120))
+        let start = min(
+            end,
+            max(
+                domain.lowerBound,
+                (system.last?.date ?? domain.lowerBound).addingTimeInterval(-120)))
         source.loadExplorerWindow(domain: start...end, identities: identities) {
             [weak self] result in
             guard let self else { return }
@@ -809,7 +847,9 @@ final class DataExplorerModel: ObservableObject {
 
     private func moveLiveEdge(_ date: Date) {
         let duration = span
+        let moved = date.timeIntervalSince(domain.upperBound)
         domain = date.addingTimeInterval(-duration)...date
+        cursor.follow(by: moved)
     }
 
     private func appendLive() {
@@ -1006,7 +1046,7 @@ final class DataExplorerModel: ObservableObject {
                     let column = ExplorerMetrics.processColumn(history.points, metric: metric)
                     return TrendSurfaceSeries(
                         column: column, color: colors[identity] ?? .blue,
-                        name: t("%@ · PID %d", history.process.name, identity.pid))
+                        name: t("%1$@ · PID %2$@", history.process.name, String(identity.pid)))
                 }
             }
             if case .celsius = definition.unit {
@@ -1080,6 +1120,7 @@ final class DataExplorerModel: ObservableObject {
             result.append(ExplorerLane(definition: definition, feed: feed))
         }
         publishedFullScale = fullScale
+        revision += 1
         let order = [
             "cpu", "process.cpu", "pressure", "memory", "process.footprint", "network",
             "process.network",
@@ -1094,6 +1135,25 @@ final class DataExplorerModel: ObservableObject {
                 ?? (order.count + (result.firstIndex(where: { $0.id == second.id }) ?? 0))
             return firstRank < secondRank
         }
+    }
+
+    /// The value to show beside a series: at `date`, or its newest one.
+    static func reading(
+        _ series: TrendSurfaceSeries, at date: Date?, model: TrendModel
+    ) -> ExplorerReading {
+        let freshness = model.gapThreshold ?? 15
+        if let date { return reading(series, at: date, freshness: freshness) }
+        let column = series.column
+        guard let last = column.times.last, let end = model.xDomain?.upperBound else {
+            return ExplorerReading(sourceDuration: 0)
+        }
+        // The newest average ends before now, so it is let run a little late.
+        let duration = column.durations?.last ?? 0
+        guard
+            end.timeIntervalSinceReferenceDate - (last + duration) <= max(freshness, duration * 1.5)
+        else { return ExplorerReading(sourceDuration: duration) }
+        return reading(
+            series, at: Date(timeIntervalSinceReferenceDate: last), freshness: freshness)
     }
 
     static func reading(

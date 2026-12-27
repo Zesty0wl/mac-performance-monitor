@@ -17,11 +17,19 @@ final class CombinedMenuBarPanelSelection: ObservableObject {
 }
 
 /// Says who is looking at this Mac, whenever somebody is.
-private struct ViewerIndicator: View {
+struct ViewerIndicator: View {
     @ObservedObject var remote: RemoteMonitoring
 
     var body: some View {
         let names = remote.connectedViewers.map(\.name)
+        let new = remote.newViewers.map(\.name)
+        if !new.isEmpty {
+            Label(
+                t("New viewer: %@. Check it in Settings > Sharing.", new.joined(separator: ", ")),
+                systemImage: "person.badge.key.fill"
+            )
+            .font(.caption).foregroundStyle(.orange).lineLimit(2)
+        }
         if !names.isEmpty {
             Label(
                 t("Being viewed by %@", names.joined(separator: ", ")), systemImage: "eye.fill"

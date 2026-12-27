@@ -153,6 +153,28 @@ final class TrendSurfaceView: LiveSurfaceView {
     var onTimePin: ((Date) -> Void)?
     var onTimeZoom: ((Double, Double) -> Void)?
     private var inspectionDate: Date?
+    /// Whether this chart is the one that set the shared hover time.
+    private var isHovering = false
+    private var keyObserver: NSObjectProtocol?
+
+    /// AppKit sends no exit event when the window stops being the key window,
+    /// or when the chart scrolls or closes under a still pointer. Without
+    /// this the hover time would stay, and the readings would look frozen.
+    func endHover() {
+        guard isHovering else { return }
+        isHovering = false
+        onTimeHover?(nil)
+    }
+
+    private func observeKeyWindow() {
+        if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+        keyObserver = window.map { window in
+            NotificationCenter.default.addObserver(
+                forName: NSWindow.didResignKeyNotification, object: window, queue: .main
+            ) { [weak self] _ in MainActor.assumeIsolated { self?.endHover() } }
+        }
+        if window == nil { endHover() }
+    }
 
     func setInspectionDate(_ date: Date?) {
         inspectionDate = date
@@ -333,6 +355,7 @@ final class TrendSurfaceView: LiveSurfaceView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        observeKeyWindow()
         installLayersIfNeeded()
         applyScale()
         fullRedraw = true
@@ -639,6 +662,11 @@ final class TrendSurfaceView: LiveSurfaceView {
         super.updateTrackingAreas()
         if let trackingArea { removeTrackingArea(trackingArea) }
         trackingArea = nil
+        if isHovering, let window,
+            !visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        {
+            endHover()
+        }
         guard scrubbable else { return }
         let area = NSTrackingArea(
             rect: bounds,
@@ -684,8 +712,8 @@ final class TrendSurfaceView: LiveSurfaceView {
     }
 
     override func mouseExited(with event: NSEvent) {
-        if let onTimeHover {
-            onTimeHover(nil)
+        if onTimeHover != nil {
+            endHover()
             return
         }
         guard scrubFraction != nil else { return }
@@ -698,8 +726,8 @@ final class TrendSurfaceView: LiveSurfaceView {
         guard scrubbable, feed?.model != nil, plot.width > 0 else { return }
         let point = convert(event.locationInWindow, from: nil)
         guard plot.contains(point) else {
-            if let onTimeHover {
-                onTimeHover(nil)
+            if onTimeHover != nil {
+                endHover()
                 return
             }
             scrubFraction = nil
@@ -709,6 +737,7 @@ final class TrendSurfaceView: LiveSurfaceView {
         }
         let fraction = min(max((point.x - plot.minX) / max(plot.width, 1), 0), 1)
         if let onTimeHover {
+            isHovering = true
             onTimeHover(
                 Date(timeIntervalSinceReferenceDate: tick.tMin + Double(fraction) * tick.span))
             return

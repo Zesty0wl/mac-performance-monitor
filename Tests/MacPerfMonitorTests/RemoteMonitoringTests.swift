@@ -67,10 +67,11 @@ final class RemoteMonitoringTests: XCTestCase {
         let open = Box<UInt16>(0)
         let host = RemoteHost(
             identity: hostIdentity,
-            answer: { call, reply in
+            answer: { call, ticket, reply in
                 guard case .status = call else {
                     return answers.history(
-                        call, machineInterval: 10, processInterval: 60, reply: reply)
+                        call, ticket: ticket, machineInterval: 10, processInterval: 60,
+                        reply: reply)
                 }
                 reply(
                     .status(

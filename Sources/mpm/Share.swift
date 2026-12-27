@@ -1,5 +1,6 @@
 import Foundation
 import MacPerfMonitorCore
+import MacPerfMonitorIPC
 import MacPerfMonitorRemote
 
 /// `mpm share`: sets up remote monitoring from Terminal, for a Mac without a
@@ -47,10 +48,16 @@ func runShare(_ options: Options) {
     do {
         answer = try ShareControl.send(
             command,
-            directory: MacPerfMonitorDatabase.defaultURL().deletingLastPathComponent())
+            directory: MacPerfMonitorDatabase.defaultURL().deletingLastPathComponent(),
+            requirement: HelperConstants.peerRequirement(
+                forIdentifier: AppIdentity.bundleIdentifier))
     } catch ShareControl.Failure.notRunning {
         fail(
             "Mac Performance Monitor is not running for this user, so nothing was changed. Open it, then try again."
+        )
+    } catch ShareControl.Failure.notTheApp {
+        fail(
+            "Something other than this copy of Mac Performance Monitor answered, so nothing was sent. Use the mpm inside the running app."
         )
     } catch { fail("the app did not answer. Try again.") }
 
@@ -91,7 +98,8 @@ private func describe(_ report: ShareReport) -> String {
                 : viewer.lastSeen.map {
                     "last connected \($0.formatted(date: .abbreviated, time: .shortened))"
                 } ?? "never connected"
-            lines.append("  \(viewer.name) (\(seen))")
+            let from = viewer.address.map { ", paired from \($0)" } ?? ""
+            lines.append("  \(viewer.name) (\(seen)\(from))\(viewer.isNew == true ? " NEW" : "")")
         }
     }
     return lines.joined(separator: "\n")

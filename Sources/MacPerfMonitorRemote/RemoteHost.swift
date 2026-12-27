@@ -7,9 +7,18 @@ public struct PairedViewer: Codable, Sendable, Equatable, Identifiable {
     public var name: String
     public var pairedAt: Date
     public var lastSeen: Date?
+    /// Where it connected from when it paired, so somebody can check that the
+    /// Mac behind the name is the one they meant.
+    public var address: String?
+    /// Set once somebody has seen this pairing in the app.
+    public var isAcknowledged: Bool?
     public var id: Fingerprint { fingerprint }
 
-    public init(fingerprint: Fingerprint, name: String, pairedAt: Date, lastSeen: Date? = nil) {
+    public init(
+        fingerprint: Fingerprint, name: String, pairedAt: Date, lastSeen: Date? = nil,
+        address: String? = nil
+    ) {
+        self.address = address
         self.fingerprint = fingerprint
         self.name = name
         self.pairedAt = pairedAt
@@ -51,11 +60,33 @@ public final class RemoteHost: @unchecked Sendable {
         public var idle: TimeInterval = 90
         public var burst = 30.0
         public var requestsPerSecond = 10.0
+        /// New connections from one address: a few at once, then this often.
+        public var arrivals = 40.0
+        public var arrivalsPerSecond = 2.0
         public init() {}
     }
 
     public typealias Answer =
-        @Sendable (RemoteCall, @escaping @Sendable (RemoteReply) -> Void) -> Void
+        @Sendable (RemoteCall, RemoteTicket, @escaping @Sendable (RemoteReply) -> Void) -> Void
+
+    /// Refills steadily, up to a limit.
+    private struct Allowance {
+        var left: Double
+        var at = Date()
+        mutating func spend(limit: Double, rate: Double) -> Double {
+            let now = Date()
+            left = min(limit, left + max(0, now.timeIntervalSince(at)) * rate) - 1
+            at = now
+            return left
+        }
+    }
+
+    /// What a viewer has used, whichever connection it came over.
+    private struct Usage {
+        var allowance: Allowance
+        var isReading = false
+        var waiting: [@Sendable () -> Void] = []
+    }
 
     private final class Client: @unchecked Sendable {
         let connection: NWConnection
@@ -63,13 +94,15 @@ public final class RemoteHost: @unchecked Sendable {
         let opened = Date()
         var fingerprint: Fingerprint?
         var lastUsed = Date()
-        var allowance: Double
-        var allowanceTime = Date()
         var answering = false
-        init(_ connection: NWConnection, address: NetworkAddress, allowance: Double) {
+        /// Requests are answered in turn, but always read as they come, which
+        /// is also how the host learns that a viewer has gone.
+        var inbox: [(id: UInt32, call: RemoteCall?)] = []
+        var isBusy = false
+        var ticket: RemoteTicket?
+        init(_ connection: NWConnection, address: NetworkAddress) {
             self.connection = connection
             self.address = address
-            self.allowance = allowance
         }
     }
 
@@ -84,6 +117,8 @@ public final class RemoteHost: @unchecked Sendable {
     private var rules: [AddressRule] = []
     private var viewers: [Fingerprint: PairedViewer] = [:]
     private var clients: [ObjectIdentifier: Client] = [:]
+    private var usage: [Fingerprint: Usage] = [:]
+    private var arrivals: [NetworkAddress: Allowance] = [:]
     private var pairing: PairingSession?
     private var sweep: DispatchSourceTimer?
     private var lastConnected: Set<Fingerprint> = []
@@ -162,8 +197,13 @@ public final class RemoteHost: @unchecked Sendable {
         listener = nil
         sweep?.cancel()
         sweep = nil
-        for client in clients.values { client.connection.cancel() }
+        for client in clients.values {
+            client.ticket?.cancel()
+            client.connection.cancel()
+        }
         clients = [:]
+        usage = [:]
+        arrivals = [:]
         pairing = nil
         reportConnected()
     }
@@ -213,13 +253,18 @@ public final class RemoteHost: @unchecked Sendable {
         // Nothing has been read from the connection yet. Cancelling one that
         // was never started closes it without a TLS handshake.
         guard let address = NetworkAddress(connection.endpoint),
-            AddressRule.permits(address, in: rules), clients.count < limits.connections
+            AddressRule.permits(address, in: rules), clients.count < limits.connections,
+            arrivals[address, default: Allowance(left: limits.arrivals)]
+                .spend(limit: limits.arrivals, rate: limits.arrivalsPerSecond) >= 0
         else { return connection.cancel() }
-        let pending = clients.values.filter { $0.fingerprint == nil }
-        guard pending.count < limits.pending,
+        // A stranger counts as pending even after TLS, so it cannot take the
+        // places kept for paired viewers.
+        let pending = clients.values.filter { isStranger($0) }
+        let isKnown = viewers.values.contains { $0.address == address.description }
+        guard isKnown || pending.count < limits.pending,
             pending.filter({ $0.address == address }).count < limits.pendingPerAddress
         else { return connection.cancel() }
-        let client = Client(connection, address: address, allowance: limits.burst)
+        let client = Client(connection, address: address)
         clients[ObjectIdentifier(client)] = client
         connection.stateUpdateHandler = { [weak self, weak client] state in
             guard let self, let client else { return }
@@ -230,6 +275,10 @@ public final class RemoteHost: @unchecked Sendable {
             }
         }
         connection.start(queue: queue)
+    }
+
+    private func isStranger(_ client: Client) -> Bool {
+        client.fingerprint.map { viewers[$0] == nil } ?? true
     }
 
     private func opened(_ client: Client) {
@@ -248,17 +297,31 @@ public final class RemoteHost: @unchecked Sendable {
     /// One request at a time per connection: the next is not read until this
     /// one is answered, so a viewer cannot queue up work here.
     private func read(_ client: Client) {
-        guard let fingerprint = client.fingerprint else { return close(client) }
-        let limit =
-            viewers[fingerprint] == nil
-            ? RemoteFrame.maximumPairingRequest : RemoteFrame.maximumRequest
-        RemoteTransport.receive(client.connection, limit: limit) { [weak self, weak client] in
+        RemoteTransport.receive(
+            client.connection,
+            allows: { [weak self, weak client] length, expanded in
+                guard let self, let client else { return false }
+                let limit =
+                    self.isStranger(client)
+                    ? RemoteFrame.maximumPairingRequest : RemoteFrame.maximumRequest
+                return length <= limit && expanded == 0
+            }
+        ) { [weak self, weak client] in
             guard let self, let client else { return }
-            guard case .success(let frame) = $0, frame.expanded == 0,
-                let request = Self.request(frame.body)
+            guard case .success(let frame) = $0,
+                let request = Self.request(frame.body), client.inbox.count < 16
             else { return self.close(client) }
-            self.handle(request, from: client)
+            guard self.clients[ObjectIdentifier(client)] != nil else { return }
+            client.inbox.append(request)
+            self.handleNext(client)
+            self.read(client)
         }
+    }
+
+    private func handleNext(_ client: Client) {
+        guard !client.isBusy, !client.inbox.isEmpty else { return }
+        client.isBusy = true
+        handle(client.inbox.removeFirst(), from: client)
     }
 
     /// A request this version does not know is answered, not dropped, so a
@@ -287,32 +350,53 @@ public final class RemoteHost: @unchecked Sendable {
         guard call.isValid else {
             return send(.failed(.badRequest), id: request.id, to: client)
         }
-        let delay = spend(client)
+        // Holds the request for as long as it takes the viewer to be back
+        // within its rate. Reconnecting does not reset that.
+        let left = usage[fingerprint, default: Usage(allowance: Allowance(left: limits.burst))]
+            .allowance.spend(limit: limits.burst, rate: limits.requestsPerSecond)
+        let delay = left >= 0 ? 0 : -left / limits.requestsPerSecond
+        let ticket = RemoteTicket()
+        client.ticket = ticket
         client.answering = true
         queue.asyncAfter(deadline: .now() + delay) { [weak self, weak client] in
-            guard let self, let client else { return }
-            self.answer(call) { [weak self, weak client] reply in
-                guard let self, let client else { return }
-                self.queue.async {
-                    client.answering = false
-                    // The viewer may have been removed while this was read.
-                    guard self.viewers[fingerprint] != nil else { return self.close(client) }
-                    self.send(reply, id: request.id, to: client)
+            guard let self, !ticket.isCancelled else { return }
+            let work: @Sendable () -> Void = { [weak self, weak client] in
+                guard let self else { return }
+                guard !ticket.isCancelled else { return self.finishedReading(call, fingerprint) }
+                self.answer(call, ticket) { [weak self, weak client] reply in
+                    guard let self else { return }
+                    self.queue.async {
+                        self.finishedReading(call, fingerprint)
+                        guard let client else { return }
+                        client.answering = false
+                        client.ticket = nil
+                        // The viewer may have been removed while this was read.
+                        guard self.viewers[fingerprint] != nil else { return self.close(client) }
+                        self.send(reply, id: request.id, to: client)
+                    }
                 }
+            }
+            guard call.readsHistory else { return work() }
+            // One read of the database at a time for each viewer, however many
+            // connections it has.
+            if self.usage[fingerprint]?.isReading == true {
+                self.usage[fingerprint]?.waiting.append(work)
+            } else {
+                self.usage[fingerprint]?.isReading = true
+                work()
             }
         }
     }
 
-    /// Seconds to hold a request so the viewer stays within its rate.
-    private func spend(_ client: Client) -> TimeInterval {
-        let now = Date()
-        client.allowance = min(
-            limits.burst,
-            client.allowance + max(0, now.timeIntervalSince(client.allowanceTime))
-                * limits.requestsPerSecond)
-        client.allowanceTime = now
-        client.allowance -= 1
-        return client.allowance >= 0 ? 0 : -client.allowance / limits.requestsPerSecond
+    private func finishedReading(_ call: RemoteCall, _ fingerprint: Fingerprint) {
+        guard call.readsHistory, let viewer = usage[fingerprint] else { return }
+        guard !viewer.waiting.isEmpty else {
+            usage[fingerprint]?.isReading = false
+            return
+        }
+        let next = usage[fingerprint]?.waiting.removeFirst()
+        // Not called directly: a long run of cancelled reads would nest.
+        if let next { queue.async(execute: next) }
     }
 
     private func pair(proof: Data, name: String, id: UInt32, client: Client) {
@@ -328,7 +412,7 @@ public final class RemoteHost: @unchecked Sendable {
         pairing = nil
         let viewer = PairedViewer(
             fingerprint: fingerprint, name: RemoteText.name(name), pairedAt: Date(),
-            lastSeen: Date())
+            lastSeen: Date(), address: client.address.description)
         viewers[fingerprint] = viewer
         // Anyone else who was part-way through answering the code is dropped.
         for other in clients.values
@@ -336,7 +420,7 @@ public final class RemoteHost: @unchecked Sendable {
         onEvent(.paired(viewer))
         onEvent(.pairingEnded)
         reportConnected()
-        answer(.status) { [weak self, weak client] reply in
+        answer(.status, RemoteTicket()) { [weak self, weak client] reply in
             guard let self, let client else { return }
             self.queue.async {
                 if case .status(let status) = reply {
@@ -373,13 +457,15 @@ public final class RemoteHost: @unchecked Sendable {
                     self.close(client)
                 } else {
                     client.lastUsed = Date()
-                    self.read(client)
+                    client.isBusy = false
+                    self.handleNext(client)
                 }
             })
     }
 
     private func close(_ client: Client) {
         guard clients.removeValue(forKey: ObjectIdentifier(client)) != nil else { return }
+        client.ticket?.cancel()
         client.connection.stateUpdateHandler = nil
         client.connection.cancel()
         reportConnected()
@@ -403,9 +489,12 @@ public final class RemoteHost: @unchecked Sendable {
 
     private func sweepNow(_ now: Date) {
         if let pairing, !pairing.isOpen(at: now) { endPairing() }
+        arrivals = arrivals.filter { now.timeIntervalSince($0.value.at) < 60 }
+        usage = usage.filter {
+            $0.value.isReading || now.timeIntervalSince($0.value.allowance.at) < 60
+        }
         for client in clients.values {
-            let unpaired = client.fingerprint.map { viewers[$0] == nil } ?? true
-            if unpaired, now.timeIntervalSince(client.opened) > limits.handshake {
+            if isStranger(client), now.timeIntervalSince(client.opened) > limits.handshake {
                 close(client)
             } else if !client.answering, now.timeIntervalSince(client.lastUsed) > limits.idle {
                 close(client)

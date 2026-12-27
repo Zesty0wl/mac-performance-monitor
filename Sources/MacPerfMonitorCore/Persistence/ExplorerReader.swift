@@ -10,6 +10,9 @@ extension SampleStore {
     ) throws -> ExplorerWindowData {
         let duration = domain.upperBound.timeIntervalSince(domain.lowerBound)
         var tier = try finestGranularityCovering(from: domain.lowerBound, to: domain.upperBound)
+        if tier != .raw, duration <= 2 * 86_400 {
+            tier = try finestCompleteTier(from: domain.lowerBound)
+        }
         if duration > 2 * 86_400 {
             tier = .hour
         } else if duration > 2 * 3600, tier == .raw {
@@ -24,12 +27,62 @@ extension SampleStore {
                 granularity: tier, maximumPointCount: maximumPointCount))
     }
 
+    /// The finest rows that miss nothing recorded since `start`. A Mac that
+    /// began recording inside the window has no rows reaching back to its
+    /// start, and its coarser averages only repeat the same readings.
+    private func finestCompleteTier(from start: Date) throws -> HistoryWindow.Granularity {
+        try databasePool.read { db in
+            let start = start.timeIntervalSince1970
+            /// Whether this table ends a bucket after `start` and before `first`.
+            /// The bucket that holds `first` repeats it, so it does not count.
+            func holdsOlder(_ table: String, width: Double, than first: Double) throws -> Bool {
+                try Double.fetchOne(
+                    db,
+                    sql: """
+                        SELECT bucket FROM \(table) WHERE bucket > ? AND bucket < ?
+                        AND bucket + COALESCE(bucket_seconds, ?) > ?
+                        AND bucket + COALESCE(bucket_seconds, ?) <= ? LIMIT 1
+                        """,
+                    arguments: [start - 3600, first, width, start, width, first]) != nil
+            }
+            let raw =
+                try Double.fetchOne(db, sql: "SELECT MIN(timestamp) FROM system_samples")
+                ?? .greatestFiniteMagnitude
+            let minute =
+                try Double.fetchOne(db, sql: "SELECT MIN(bucket) FROM system_minute")
+                ?? .greatestFiniteMagnitude
+            if try !holdsOlder("system_minute", width: 60, than: raw),
+                try !holdsOlder("system_hour", width: 3600, than: raw)
+            {
+                return .raw
+            }
+            return try holdsOlder("system_hour", width: 3600, than: minute) ? .hour : .minute
+        }
+    }
+
     public func explorerObservations(
         at date: Date, freshness: TimeInterval
     ) throws -> [ExplorerProcessObservation] {
-        try explorerProcessesAt(
+        let rows = try explorerProcessesAt(
             date, granularity: finestGranularityCovering(from: date, to: date),
-            rawFreshness: freshness)
+            rawFreshness: freshness, limit: 1000)
+        return Self.busiest(rows)
+    }
+
+    /// The processes that matter by any measure, in CPU order. Keeping only
+    /// the busiest by CPU would leave out an idle one that holds the memory.
+    static func busiest(
+        _ rows: [ExplorerProcessObservation], perMetric: Int = 60
+    ) -> [ExplorerProcessObservation] {
+        var kept = Set<ProcessIdentity>()
+        for metric in [
+            ExplorerProcessMetric.cpu, .footprint, .gpu, .network, .energyImpact,
+        ] {
+            for row in rows.filter({ ($0.point.values[metric] ?? 0) > 0 }).sorted(by: {
+                ($0.point.values[metric] ?? 0) > ($1.point.values[metric] ?? 0)
+            }).prefix(perMetric) { kept.insert(row.id) }
+        }
+        return rows.filter { kept.contains($0.id) }
     }
 
     public func explorerRecord(
@@ -70,7 +123,10 @@ public final class ExplorerHistoryReader: @unchecked Sendable {
         do {
             return try store.explorerWindow(
                 domain, identities: identities, maximumPointCount: maximumPointCount)
-        } catch ProcessHistoryReadError.pointLimitExceeded {
+        } catch ProcessHistoryReadError.pointLimitExceeded
+            where domain.upperBound.timeIntervalSince(domain.lowerBound) <= 2 * 86_400
+        {
+            // Longer windows already use hour rows, which are fewer still.
             return try ExplorerWindowData(
                 domain: domain, granularity: .minute,
                 system: store.systemHistory(

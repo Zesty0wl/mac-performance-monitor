@@ -122,7 +122,15 @@ struct SharingSettingsView: View {
             ForEach(remote.viewers) { viewer in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(viewer.name)
+                        HStack(spacing: 6) {
+                            Text(viewer.name)
+                            if viewer.isAcknowledged == false {
+                                Text("New").font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .background(.orange.opacity(0.2), in: Capsule())
+                                    .foregroundStyle(.orange)
+                            }
+                        }
                         if remote.connected.contains(viewer.id) {
                             Text("Connected now").font(.caption).foregroundStyle(.green)
                         } else if let seen = viewer.lastSeen {
@@ -133,10 +141,25 @@ struct SharingSettingsView: View {
                             )
                             .font(.caption).foregroundStyle(.secondary)
                         }
+                        // The name is the viewer's own claim. These are not.
+                        Text(
+                            verbatim: [viewer.address, String(viewer.id.description.prefix(8))]
+                                .compactMap { $0 }.joined(separator: "  \u{B7}  ")
+                        )
+                        .font(.caption2.monospaced()).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .help("The address it paired from, and the start of its key.")
+                        if isDuplicate(viewer) {
+                            Text("Another viewer has the same name.")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
                     }
                     Spacer()
                     Button("Remove\u{2026}") { removing = viewer }.controlSize(.small)
                 }
+            }
+            if !remote.newViewers.isEmpty {
+                Button("I Recognise These Viewers") { remote.acknowledgeViewers() }
             }
             Button("Pair a Viewer\u{2026}") {
                 remote.openPairing()
@@ -146,6 +169,13 @@ struct SharingSettingsView: View {
             .accessibilityIdentifier("sharing.pair")
         } header: {
             Text("Paired Viewers")
+        }
+    }
+
+    private func isDuplicate(_ viewer: PairedViewer) -> Bool {
+        remote.viewers.contains {
+            $0.id != viewer.id
+                && $0.name.localizedCaseInsensitiveCompare(viewer.name) == .orderedSame
         }
     }
 
@@ -238,8 +268,9 @@ private struct PairingCodeSheet: View {
                 Spacer()
                 if let code = remote.code {
                     Button(copied ? "Copied" : "Copy Code") {
-                        NSPasteboard.general.clearContents()
-                        // Kept off other devices and out of clipboard history.
+                        // Kept off other devices, and marked for clipboard
+                        // managers to leave out of their history.
+                        NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
                         let item = NSPasteboardItem()
                         item.setString(code.text, forType: .string)
                         item.setString(
