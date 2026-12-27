@@ -144,7 +144,15 @@ enum ExplorerProcessRank: String, CaseIterable, Identifiable {
         }
     }
 
-    var title: String { ExplorerMetrics.processTitle(metric) }
+    var title: String {
+        switch self {
+        case .cpu: return t("CPU")
+        case .footprint: return t("Memory")
+        case .gpu: return t("GPU")
+        case .network: return t("Network")
+        case .energyImpact: return t("Energy")
+        }
+    }
 
     /// The ranking that explains a chart. Disk has none: only running totals
     /// are recorded for each process, so CPU stands in and is named as such.

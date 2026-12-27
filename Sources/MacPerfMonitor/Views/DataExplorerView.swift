@@ -202,9 +202,13 @@ struct DataExplorerView: View {
 
     private var navigationControls: some View {
         HStack(spacing: 5) {
-            tool("Earlier", icon: "chevron.left") { explorer.pan(-0.8) }
-            tool("Later", icon: "chevron.right") { explorer.pan(0.8) }
-                .disabled(explorer.followsLive)
+            tool("Earlier", icon: "chevron.left", key: (.leftArrow, [.command, .option], "⌥⌘←")) {
+                explorer.pan(-0.8)
+            }
+            tool("Later", icon: "chevron.right", key: (.rightArrow, [.command, .option], "⌥⌘→")) {
+                explorer.pan(0.8)
+            }
+            .disabled(explorer.followsLive)
             Menu {
                 ForEach(HistoryWindow.allCases) { window in
                     Button(window.label) { explorer.chooseWindow(window) }
@@ -238,8 +242,12 @@ struct DataExplorerView: View {
                     }
                 }.padding(18).frame(width: 330)
             }
-            tool("Zoom in", icon: "plus.magnifyingglass") { explorer.zoom(0.5) }
-            tool("Zoom out", icon: "minus.magnifyingglass") { explorer.zoom(2) }
+            tool("Zoom in", icon: "plus.magnifyingglass", key: ("=", .command, "⌘=")) {
+                explorer.zoom(0.5)
+            }
+            tool("Zoom out", icon: "minus.magnifyingglass", key: ("-", .command, "⌘-")) {
+                explorer.zoom(2)
+            }
             Button {
                 explorer.toggleLive()
             } label: {
@@ -250,6 +258,10 @@ struct DataExplorerView: View {
                 .frame(minWidth: 78)
             }
             .tint(explorer.followsLive ? .green : .accentColor)
+            .keyboardShortcut("l", modifiers: [.command, .option])
+            .help(
+                Text(explorer.followsLive ? "Pause live" : "Resume live") + Text(verbatim: "  ⌥⌘L")
+            )
             .accessibilityIdentifier("explorer.live")
         }
     }
@@ -257,9 +269,13 @@ struct DataExplorerView: View {
     private var workspaceControls: some View {
         HStack(spacing: 6) {
             layoutMenu
-            tool("Refresh", icon: "arrow.clockwise") { explorer.refresh() }
-                .disabled(explorer.loading)
-            tool("Inspector", icon: "sidebar.right") { explorer.showsInspector.toggle() }
+            tool("Refresh", icon: "arrow.clockwise", key: ("r", .command, "⌘R")) {
+                explorer.refresh()
+            }
+            .disabled(explorer.loading)
+            tool("Inspector", icon: "sidebar.right", key: ("i", [.command, .option], "⌥⌘I")) {
+                explorer.showsInspector.toggle()
+            }
             Menu {
                 Button("Export visible data", systemImage: "tablecells") { exportCSV() }
                     .disabled(explorer.lanes.isEmpty)
@@ -311,12 +327,14 @@ struct DataExplorerView: View {
     }
 
     private func tool(
-        _ title: LocalizedStringKey, icon: String, action: @escaping () -> Void
+        _ title: LocalizedStringKey, icon: String,
+        key: (KeyEquivalent, EventModifiers, String)? = nil, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: icon).frame(width: 24, height: 22)
         }
-        .help(title)
+        .keyboardShortcut(key.map { KeyboardShortcut($0.0, modifiers: $0.1) })
+        .help(key.map { Text(title) + Text(verbatim: "  \($0.2)") } ?? Text(title))
         .accessibilityLabel(title)
     }
 
@@ -630,13 +648,11 @@ struct DataExplorerView: View {
                     .accessibilityLabel("Focus chart")
             }
             if !isSingle, !lane.feed.model.series.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    ExplorerLaneValues(
-                        lane: lane, showsNames: true, revision: explorer.revision,
-                        cursor: explorer.cursor
-                    )
-                    .font(.caption)
-                }
+                ExplorerLaneValues(
+                    lane: lane, showsNames: true, revision: explorer.revision,
+                    cursor: explorer.cursor
+                )
+                .font(.caption)
             }
             Group {
                 ExplorerTrendChart(
@@ -823,7 +839,8 @@ struct DataExplorerView: View {
             } else if !explorer.usesRecordedHistory {
                 Text("Live samples, not recorded")
             }
-            if let loadedAt = explorer.loadedAt {
+            // Live charts say how new they are; this is for a fixed window.
+            if !explorer.followsLive, let loadedAt = explorer.loadedAt {
                 Text(loadedAt, format: .dateTime.hour().minute().second())
             }
         }
@@ -897,7 +914,7 @@ private struct ExplorerTopProcesses: View {
                 .fixedSize(horizontal: false, vertical: true)
             } else {
                 HStack {
-                    Text(t("Processes then: %@", rank.title))
+                    Text(t("Busiest by %@", rank.title))
                         .font(.subheadline.weight(.semibold))
                     Spacer(minLength: 4)
                     if explorer.inspecting { ProgressView().controlSize(.mini) }
@@ -973,15 +990,17 @@ private struct ExplorerValueInspector: View {
                 ExplorerCursorValues(
                     explorer: explorer,
                     lanes: explorer.isComparing ? [selected].compactMap { $0 } : lanes,
-                    selectedID: selected?.id, revision: explorer.revision, cursor: cursor)
+                    selectedID: selected?.id, revision: explorer.revision, cursor: cursor
+                ) {
+                    if !explorer.isComparing, let selected {
+                        ExplorerTopProcesses(
+                            explorer: explorer, monitor: monitor, lane: selected,
+                            showAll: showProcesses)
+                    }
+                }
                 if explorer.isComparing {
                     Divider()
                     ExplorerBalanceList(explorer: explorer)
-                }
-                if !explorer.isComparing, let lane = selected {
-                    Divider()
-                    ExplorerTopProcesses(
-                        explorer: explorer, monitor: monitor, lane: lane, showAll: showProcesses)
                 }
                 if let lane = selected {
                     Divider()
@@ -1036,17 +1055,41 @@ private struct ExplorerLaneValues: View {
     @ObservedObject var cursor: ExplorerCursor
 
     var body: some View {
+        if showsNames {
+            // Names give way before values do.
+            ViewThatFits(in: .horizontal) {
+                values(names: { $0 })
+                values(names: Self.short)
+                ScrollView(.horizontal, showsIndicators: false) { values(names: Self.short) }
+            }
+        } else {
+            values(names: { _ in nil })
+        }
+    }
+
+    /// A process name without its PID, and no longer than a value needs.
+    private static func short(_ name: String) -> String? {
+        let name = name.components(separatedBy: " \u{B7} PID ").first ?? name
+        return name.count > 16 ? name.prefix(15) + "\u{2026}" : name
+    }
+
+    private func values(names: @escaping (String) -> String?) -> some View {
         let model = lane.feed.model
-        HStack(spacing: 12) {
+        return HStack(spacing: 12) {
             ForEach(Array(model.series.enumerated()), id: \.offset) { _, series in
                 let reading = DataExplorerModel.reading(series, at: cursor.date, model: model)
+                let value = reading.value.map(lane.definition.unit.format)
                 HStack(spacing: 5) {
                     Circle().fill(series.color).frame(width: 7, height: 7)
-                    if showsNames { Text(series.name).foregroundStyle(.secondary) }
-                    Text(reading.value.map(lane.definition.unit.format) ?? "--").monospacedDigit()
+                    if let name = names(series.name) { Text(name).foregroundStyle(.secondary) }
+                    Text(value ?? "--").monospacedDigit()
                 }
                 .lineLimit(1).fixedSize()
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    series.name.isEmpty ? lane.definition.title : series.name
+                )
+                .accessibilityValue(value ?? t("Unavailable"))
             }
         }
     }
@@ -1054,7 +1097,7 @@ private struct ExplorerLaneValues: View {
 
 /// Every chart's value at one moment. The moment is the pointer's, a pinned
 /// time, or the newest reading.
-private struct ExplorerCursorValues: View {
+private struct ExplorerCursorValues<Cause: View>: View {
     let explorer: DataExplorerModel
     /// Lanes to list. A comparison lists only the chosen chart.
     let lanes: [ExplorerLane]
@@ -1063,6 +1106,8 @@ private struct ExplorerCursorValues: View {
     /// the cursor has not moved.
     let revision: Int
     @ObservedObject var cursor: ExplorerCursor
+    /// What explains the moment, directly under its time.
+    @ViewBuilder let cause: Cause
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1071,16 +1116,23 @@ private struct ExplorerCursorValues: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(cursor.pinned ? Color.accentColor : .primary)
                 Spacer()
-                step("Previous sample", icon: "backward.end") { explorer.stepCursor(-1) }
-                step("Next sample", icon: "forward.end") { explorer.stepCursor(1) }
-                step("Unpin time", icon: "pin.slash") { explorer.unpinTime() }
-                    .disabled(!cursor.pinned)
+                step("Previous sample", icon: "backward.end", key: ("[", .command, "⌘[")) {
+                    explorer.stepCursor(-1)
+                }
+                step("Next sample", icon: "forward.end", key: ("]", .command, "⌘]")) {
+                    explorer.stepCursor(1)
+                }
+                step("Unpin time", icon: "pin.slash", key: (.escape, [], "esc")) {
+                    explorer.unpinTime()
+                }
+                .disabled(!cursor.pinned)
             }
             Text(
                 cursor.date ?? newest ?? explorer.domain.upperBound,
                 format: .dateTime.year().month(.abbreviated).day().hour().minute().second()
             )
             .font(.callout.monospacedDigit()).textSelection(.enabled)
+            cause.padding(.vertical, 4)
             // Side by side when the inspector sits under the charts.
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: 210), spacing: 8, alignment: .top)],
@@ -1108,10 +1160,13 @@ private struct ExplorerCursorValues: View {
     }
 
     private func step(
-        _ title: LocalizedStringKey, icon: String, action: @escaping () -> Void
+        _ title: LocalizedStringKey, icon: String, key: (KeyEquivalent, EventModifiers, String),
+        action: @escaping () -> Void
     ) -> some View {
         Button(action: action) { Image(systemName: icon).frame(width: 18, height: 18) }
-            .buttonStyle(.plain).help(title).accessibilityLabel(title)
+            .buttonStyle(.plain)
+            .keyboardShortcut(key.0, modifiers: key.1)
+            .help(Text(title) + Text(verbatim: "  \(key.2)")).accessibilityLabel(title)
     }
 
     private func row(_ lane: ExplorerLane) -> some View {

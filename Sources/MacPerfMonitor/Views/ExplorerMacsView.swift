@@ -319,6 +319,7 @@ struct ExplorerBalanceList: View {
     }
 
     private func spread(_ value: Double, unit: ExplorerUnit) -> String {
+        if case .index = unit { return t("%@ points", String(format: "%.1f", value)) }
         if case .percent = unit { return t("%@ points", String(format: "%.1f", value)) }
         if case .celsius = unit { return String(format: "%.1f\u{B0}", value) }
         return unit.format(value)
