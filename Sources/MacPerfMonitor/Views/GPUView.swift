@@ -819,7 +819,9 @@ final class GPUTimelineStore: ObservableObject {
     private var memoryTop: Double = 1
     private var bandwidthTop: Double = 1
     @Published private(set) var aneStatisticsInterval: TimeInterval = 30
-    private var aneGapThreshold: TimeInterval = 15
+    /// Follows the recording interval, not the stored row's duration: rows
+    /// written every 10 seconds each cover one, and a late row is not a gap.
+    private var gapThreshold: TimeInterval = 15
     private var didDescribeDevice = false
 
     let utilizationFeed = TrendFeed()
@@ -868,7 +870,8 @@ final class GPUTimelineStore: ObservableObject {
         if let live { window.append(Self.point(from: live)) }
         let sourceSpacing = window.values(.bucketDuration).filter(\.isFinite).max() ?? 0
         aneStatisticsInterval = ChartStatistics.interval(span: span, minimum: sourceSpacing)
-        aneGapThreshold = max(15, sourceSpacing * 3)
+        gapThreshold = ChartGap.threshold(
+            expectedSpacing: max(sourceSpacing, SamplerModel.configuredHighResInterval()))
         aneTop = 1000
         anePowerTop = 1
         memoryTop = 1
@@ -965,7 +968,7 @@ final class GPUTimelineStore: ObservableObject {
         bandwidth.leftGutter = 72
         bandwidth.plotBorder = true
         bandwidth.statisticsInterval = aneStatisticsInterval
-        bandwidth.gapThreshold = 15
+        bandwidth.gapThreshold = gapThreshold
         bandwidth.statisticsNote = t(
             "Approximate GPU memory bandwidth based on buckets reported by macOS. Actual bandwidth may be higher. Missing readings and older logs are gaps."
         )
@@ -1003,7 +1006,7 @@ final class GPUTimelineStore: ObservableObject {
         ane.leftGutter = 78
         ane.plotBorder = true
         ane.statisticsInterval = aneStatisticsInterval
-        ane.gapThreshold = aneGapThreshold
+        ane.gapThreshold = gapThreshold
         ane.statisticsNote = t(
             "Accounted ANE time per second, not percent of compute capacity. Partial readings are lower bounds. Missing readings are gaps."
         )
@@ -1027,7 +1030,7 @@ final class GPUTimelineStore: ObservableObject {
         anePower.leftGutter = 62
         anePower.plotBorder = true
         anePower.statisticsInterval = aneStatisticsInterval
-        anePower.gapThreshold = aneGapThreshold
+        anePower.gapThreshold = gapThreshold
         anePower.statisticsNote = t(
             "Reported ANE power from powermetrics through the privileged helper. This is an estimate, not utilization. Gaps mean no fresh power reading."
         )
@@ -1047,7 +1050,7 @@ final class GPUTimelineStore: ObservableObject {
             value: ANEActivityPresentation.value(gpu), tint: NSColor(.purple), column: aneColumn,
             xDomain: domain, yDomain: 0...aneTop,
             peak: t("Axis max %@", MetricUnit.millisecondsPerSecond.format(aneTop)),
-            statisticsInterval: aneStatisticsInterval, gapThreshold: aneGapThreshold,
+            statisticsInterval: aneStatisticsInterval, gapThreshold: gapThreshold,
             name: t("ANE time"), format: MetricUnit.millisecondsPerSecond.format,
             statisticsNote: ane.statisticsNote)
         var memoryColumn = LiveColumn(
@@ -1056,7 +1059,7 @@ final class GPUTimelineStore: ObservableObject {
         cardFeeds[3].publish(
             value: gpu?.inUseMemoryBytes.map { ByteFormat.string($0) }, tint: NSColor(.teal),
             column: memoryColumn, xDomain: domain, yDomain: 0...memoryTop,
-            statisticsInterval: aneStatisticsInterval, gapThreshold: 15,
+            statisticsInterval: aneStatisticsInterval, gapThreshold: gapThreshold,
             name: t("GPU memory"), format: MetricUnit.bytes.format,
             statisticsNote: t(
                 "GPU clients use the same RAM as the CPU. This is not a separate bank of video memory. Older logs have no GPU memory data."
@@ -1067,7 +1070,7 @@ final class GPUTimelineStore: ObservableObject {
         cardFeeds[4].publish(
             value: gpu?.activeResidency.map(MetricUnit.percent.format), tint: NSColor(.orange),
             column: activeColumn, xDomain: domain, yDomain: 0...100,
-            statisticsInterval: aneStatisticsInterval, gapThreshold: 15,
+            statisticsInterval: aneStatisticsInterval, gapThreshold: gapThreshold,
             name: t("GPU awake"), format: MetricUnit.percent.format,
             statisticsNote: t(
                 "Powered and clocked time, not GPU workload. Missing readings are gaps."))
@@ -1075,7 +1078,7 @@ final class GPUTimelineStore: ObservableObject {
             value: ANEPowerPresentation.value(gpu), tint: .systemPink, column: anePowerColumn,
             xDomain: domain, yDomain: 0...anePowerTop,
             peak: t("Axis max %@", MetricUnit.watts.format(anePowerTop)),
-            statisticsInterval: aneStatisticsInterval, gapThreshold: aneGapThreshold,
+            statisticsInterval: aneStatisticsInterval, gapThreshold: gapThreshold,
             name: t("ANE power"), format: MetricUnit.watts.format,
             statisticsNote: anePower.statisticsNote)
 
@@ -1135,7 +1138,7 @@ final class GPUTimelineStore: ObservableObject {
         clock.leftGutter = 72
         clock.plotBorder = true
         clock.statisticsInterval = aneStatisticsInterval
-        clock.gapThreshold = 15
+        clock.gapThreshold = gapThreshold
         clock.statisticsNote = t(
             "Mean clock while the GPU was awake. Time powered off is a gap, not zero. Older logs have no clock data."
         )

@@ -557,6 +557,50 @@ final class MetricCardPresentationTests: XCTestCase {
         }
     }
 
+    func testGPUChartsJoinLateReadingsButKeepRealGaps() throws {
+        // Recorded in the background: 10 to 15 seconds apart, some just over.
+        // After eight of them, a two minute hole.
+        let end = Date(timeIntervalSince1970: 1_800_000_000)
+        let steps: [TimeInterval] = [10, 15.02, 10, 15.01, 15.03, 10, 15.02, 120, 10, 15.02, 10]
+        var date = end.addingTimeInterval(-steps.reduce(0, +))
+        var points: [SystemHistoryPoint] = []
+        for step in [0] + steps {
+            date.addTimeInterval(step)
+            var point = SystemHistoryPoint(
+                date: date, pressurePercent: 10, appMemory: 0, wired: 0, compressed: 0,
+                cachedFiles: 0, swapUsed: 0)
+            point.bucketDuration = 1
+            point.gpuMemoryBytes = 1_000_000_000
+            point.gpuActiveResidency = 20
+            point.aneTimeMillisecondsPerSecond = 0
+            point.anePowerWatts = 0
+            point.gpuClockMHz = 600
+            point.gpuTotalBandwidthGBps = 2
+            points.append(point)
+        }
+        let timeline = GPUTimelineStore()
+        timeline.replace(points, span: 300, live: nil, gpu: nil)
+        // Many one second readings must not bring the false gaps back.
+        for second in 1...30 {
+            timeline.append(
+                aneMenuSample(
+                    at: end.addingTimeInterval(Double(second)), time: nil, power: nil), gpu: nil)
+        }
+        let charts =
+            timeline.cardFeeds[2...5].map(\.trend.model) + [
+                timeline.aneFeed.model, timeline.anePowerFeed.model, timeline.clockFeed.model,
+                timeline.bandwidthChartFeed.model,
+            ]
+        for chart in charts {
+            let series = try XCTUnwrap(chart.series.first)
+            let threshold = try XCTUnwrap(chart.gapThreshold)
+            let late = zip(series.column.times.dropFirst(), series.column.times).map { $0 - $1 }
+            XCTAssertEqual(
+                late.filter { $0 > threshold }.count, 1,
+                "\(chart.accessibilityLabel): only the two minute hole is a gap")
+        }
+    }
+
     func testBandwidthChartSharesHistoryRangeAndAppendsWithoutChangingOldReadings() throws {
         let now = Date()
         let points = (0..<3).map { index -> SystemHistoryPoint in

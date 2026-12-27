@@ -27,6 +27,11 @@ Notable changes to Mac Performance Monitor. This project follows
   there or under Top energy users shows all of it. Reported by @nobugshere in
   #202.
 
+- **GPU tab charts no longer show gaps that are not there.** Readings recorded
+  while the app was in the background could arrive just too late for the GPU
+  Memory, GPU Awake and Neural Engine cards, and the Bandwidth and Clock charts,
+  which broke their lines into dashes. (#206)
+
 ## [2.9.0] - 2026-12-07
 
 ### Added
