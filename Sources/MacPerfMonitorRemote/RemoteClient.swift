@@ -84,7 +84,7 @@ public final class RemoteClient: @unchecked Sendable {
     ) async throws -> (mac: PairedMac, client: RemoteClient, status: RemoteStatus) {
         let client = try await open(
             fingerprint: code.fingerprint, addresses: code.addresses, hostName: code.hostName,
-            port: code.port, identity: identity)
+            port: code.port, identity: identity, permissionWait: 60)
         let proof = PairingCode.proof(
             secret: code.secret, host: code.fingerprint, viewer: identity.fingerprint)
         do {
@@ -118,7 +118,7 @@ public final class RemoteClient: @unchecked Sendable {
     /// ones.
     private static func open(
         fingerprint: Fingerprint, addresses: [NetworkAddress], hostName: String, port: UInt16,
-        identity: RemoteIdentity
+        identity: RemoteIdentity, permissionWait: TimeInterval = 6
     ) async throws -> RemoteClient {
         var failure = RemoteConnectionError.unreachable
         func attempt(_ list: [NetworkAddress]) async throws -> RemoteClient? {
@@ -126,7 +126,8 @@ public final class RemoteClient: @unchecked Sendable {
                 try Task.checkCancellation()
                 do {
                     return try await dial(
-                        address, port: port, fingerprint: fingerprint, identity: identity)
+                        address, port: port, fingerprint: fingerprint, identity: identity,
+                        permissionWait: permissionWait)
                 } catch let error as RemoteConnectionError {
                     if error == .localNetworkDenied { throw error }
                     if error == .refused { failure = error }
@@ -148,7 +149,8 @@ public final class RemoteClient: @unchecked Sendable {
     }
 
     private static func dial(
-        _ address: NetworkAddress, port: UInt16, fingerprint: Fingerprint, identity: RemoteIdentity
+        _ address: NetworkAddress, port: UInt16, fingerprint: Fingerprint, identity: RemoteIdentity,
+        permissionWait: TimeInterval
     ) async throws -> RemoteClient {
         let queue = DispatchQueue(
             label: "uk.co.bzwrd.macperfmonitor.remote.client", qos: .userInitiated)
@@ -174,7 +176,17 @@ public final class RemoteClient: @unchecked Sendable {
                         } else {
                             once.finish(.failure(RemoteConnectionError.refused))
                         }
-                    case .waiting(let error), .failed(let error):
+                    case .waiting(let error):
+                        let reason = classify(error, connection: connection)
+                        guard reason == .localNetworkDenied else {
+                            return once.finish(.failure(reason))
+                        }
+                        // The first time, macOS is still asking. The connection
+                        // carries on by itself if the answer is yes.
+                        queue.asyncAfter(deadline: .now() + permissionWait) {
+                            once.finish(.failure(reason))
+                        }
+                    case .failed(let error):
                         once.finish(.failure(classify(error, connection: connection)))
                     case .cancelled:
                         once.finish(.failure(RemoteConnectionError.disconnected))
@@ -182,7 +194,8 @@ public final class RemoteClient: @unchecked Sendable {
                     }
                 }
                 connection.start(queue: queue)
-                queue.asyncAfter(deadline: .now() + 6) {
+                queue.asyncAfter(deadline: .now() + 6) { [weak connection] in
+                    if connection?.currentPath?.unsatisfiedReason == .localNetworkDenied { return }
                     once.finish(.failure(RemoteConnectionError.unreachable))
                 }
             }

@@ -137,6 +137,16 @@ cp Resources/glossary.json "$APP/Contents/Resources/glossary.json"
 # out by Scripts/sign.sh (helper first, then the app).
 HELPER_BIN="$BIN_DIR/MacPerfMonitorHelper"
 if [[ -x "$HELPER_BIN" ]]; then
+  # The helper runs as root, so the code that talks to other Macs must never be
+  # linked into it. "mpm-remote/" names that connection's protocol.
+  if ! strings -a "$BIN_DIR/mpm" | grep -F "mpm-remote/" >/dev/null; then
+    echo "error: mpm has no remote monitoring marker, so the helper check below proves nothing" >&2
+    exit 1
+  fi
+  if strings -a "$HELPER_BIN" | grep -F "mpm-remote/" >/dev/null; then
+    echo "error: the privileged helper contains the remote monitoring code" >&2
+    exit 1
+  fi
   cp "$HELPER_BIN" "$APP/Contents/MacOS/MacPerfMonitorHelper"
   mkdir -p "$APP/Contents/Library/LaunchDaemons"
   # The label, Mach service and associated app all derive from the identity.

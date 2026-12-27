@@ -14,6 +14,8 @@ Published packages and Homebrew follow public releases, not every source change.
 - [GPU](gpu-tab-design.md): bandwidth history, GPU awake, ANE Time, ANE Power,
   and the limits of each measurement.
 
+- [Remote monitoring](remote-monitoring.md): see and compare other Macs on your
+  network, what they can read, and setting one up over SSH.
 - [Explorer](explorer-design.md): investigate recorded and live data at a chosen time.
 
 - [Adaptive alerts](adaptive-alerts.md): growth rules, observations, snoozes,

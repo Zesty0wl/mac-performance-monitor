@@ -332,7 +332,12 @@ struct AddMacSheet: View {
                     .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                if isWorking { ProgressView().controlSize(.small) }
+                if isWorking {
+                    ProgressView().controlSize(.small)
+                    Text("If macOS asks about devices on your local network, choose Allow.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Add") { add() }

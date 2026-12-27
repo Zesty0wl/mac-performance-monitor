@@ -23,7 +23,8 @@ GPU, network, disk, battery, and sensor readings with the processes behind them.
 Use it as a live menu bar readout, a quiet background recorder, or a window you
 open when needed. The menu bar and history recorder have separate switches.
 
-Free and open source. No usage telemetry. Recorded samples stay on your Mac.
+Free and open source. No usage telemetry. Recorded samples stay on your Mac
+unless you share them with another Mac you pair.
 
 [2.8 release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) ·
 [Documentation](docs/README.md)
@@ -91,6 +92,19 @@ Older data keeps its retained resolution; zooming does not invent detail.
 Hardware inventory is a current snapshot, separate from history.
 
 [Explorer guide](docs/explorer-design.md)
+
+## See Your Other Macs
+
+Pair the Macs on your local network and Explorer can show their live readings,
+history, processes and warnings. Compare up to eight Macs on the same charts, for
+example to check that every Mac in a local AI cluster has an equal share of the
+GPU work.
+
+It is off until you turn it on, read-only and encrypted. Each Mac keeps its own
+history and decides which addresses may connect. A Mac without a screen can be
+set up over SSH with `mpm share`.
+
+[Remote monitoring guide](docs/remote-monitoring.md)
 
 ## Alerts Based On Change
 
@@ -319,7 +333,8 @@ signing. Ad-hoc builds cannot use the privileged helper. See
 ## Privacy
 
 No usage telemetry or analytics. Recorded performance data and alert evidence
-stay on your Mac. Exports leave it only when you choose to share them.
+stay on your Mac. Exports leave it only when you choose to share them. If you
+turn on sharing, Macs you have paired can read it over your local network.
 
 Update checks and network tools make network requests. They do not upload
 your recorded performance history.

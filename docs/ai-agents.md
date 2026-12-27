@@ -237,7 +237,7 @@ query after 20 seconds, and caps the rows it returns. Chart links are only
 returned for you to click; `mpm` never opens anything itself unless you pass
 `--open`.
 
-**What leaves your Mac.** The app itself sends nothing. But an AI agent sends
+**What leaves your Mac.** The app sends nothing to an AI provider. But an AI agent sends
 whatever it reads to its own provider (Anthropic, OpenAI or whoever runs the
 model) to work on your question. That can include app and process names,
 executable paths and timings, as well as performance figures. Use a local model

@@ -883,7 +883,9 @@ private struct ExplorerValueInspector: View {
                     ExplorerBalanceList(explorer: explorer)
                     Divider()
                 }
-                ExplorerCursorValues(explorer: explorer, cursor: cursor)
+                ExplorerCursorValues(
+                    explorer: explorer, laneID: explorer.selectedLaneID,
+                    preparing: explorer.preparing, cursor: cursor)
                 if let lane = explorer.lanes.first(where: { $0.id == explorer.selectedLaneID })
                     ?? explorer.lanes.first
                 {
@@ -929,6 +931,10 @@ private struct ExplorerValueInspector: View {
 
 private struct ExplorerCursorValues: View {
     let explorer: DataExplorerModel
+    /// Not read here. They change when the charts do, so the reading is redrawn
+    /// even if the cursor has not moved, as when another Mac is chosen.
+    let laneID: String?
+    let preparing: Bool
     @ObservedObject var cursor: ExplorerCursor
 
     var body: some View {

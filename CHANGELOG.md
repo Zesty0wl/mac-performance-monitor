@@ -8,6 +8,14 @@ Notable changes to Mac Performance Monitor. This project follows
 
 ### Added
 
+- **Explorer can show other Macs on your network.** Pair a Mac in Settings >
+  Sharing, or over SSH with `mpm share`, to see its live readings, history,
+  processes and warnings. Compare up to eight Macs on the same charts, with each
+  one's average GPU use and power side by side. It is off by default, read-only
+  and encrypted, works on the local network only, and limits which addresses can
+  connect. History stays on the Mac that recorded it.
+  [Guide](docs/remote-monitoring.md)
+
 - **Your own build can have its own identity.** `Scripts/run.sh --bundle-id`
   builds the app under your bundle identifier, with its own privileged helper,
   settings and history, so it works beside an installed release. See "Your own

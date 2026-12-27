@@ -1,6 +1,7 @@
 # Remote monitoring: design
 
-Status: in progress. Step 1, the Explorer source, is built.
+Status: built, not yet released. For how to use it, see
+[Remote monitoring](remote-monitoring.md).
 
 See live readings, history and warnings from other Macs on the same network, in
 Explorer. It is for one person or a small business looking after a few Macs:

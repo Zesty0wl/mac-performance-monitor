@@ -84,9 +84,9 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Mac Performance Monitor. No telemetry. All data stays on your Mac.</string>
+	<string>Mac Performance Monitor. No telemetry. Data stays on your Mac unless you share it with a Mac you pair.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Scan your selected local subnet to identify devices and available services.</string>
+	<string>Connects to Macs you have paired, and scans the subnet you choose to identify devices and services.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>The Disk Map can measure what is using space on network volumes you choose to scan.</string>
 	<key>NSPrincipalClass</key>

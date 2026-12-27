@@ -3,6 +3,7 @@
 Mac Performance Monitor reads process, memory, and device data. It keeps that
 history and alert evidence on your Mac. It sends no usage telemetry, but it
 does use the network. For example, it checks for updates and runs network tests.
+If you turn on sharing, Macs you have paired can read it over your local network.
 
 ## Reporting a vulnerability
 
@@ -59,6 +60,26 @@ build. Older releases may not receive the same fixes.
   is shared until you set up an agent or paste the prompt Ask copies; Ask
   explains this before the first copy. `macperfmonitor://` links only open
   Explorer on a checked set of charts, times and processes.
+
+- **Remote monitoring** is off until you turn it on in Settings > Sharing or
+  with `mpm share on`. The app then listens on your local network and answers
+  only Macs that you have paired and whose address you allow. Internet addresses
+  are always refused.
+  - Pairing uses a code that works once, for ten minutes. After that, both Macs
+    prove who they are with their own certificates on every connection, over
+    TLS 1.3. The keys are kept in the login keychain.
+  - A paired Mac can read performance readings, recorded history, active
+    warnings, and process names, paths and short command labels. It cannot read
+    files, open files, connections or full command arguments, and it cannot
+    change anything.
+  - There is a fixed list of requests, with no SQL, paths or commands, and limits
+    on size, rate, time and connections. History is read through a read-only
+    connection.
+  - The listener runs in the app, as you. The privileged helper does not contain
+    this code, and the build fails if it does.
+  - The menu bar panel shows who is viewing, each new pairing sends a
+    notification, and removing a viewer ends its connection at once.
+  - See [Remote monitoring](docs/remote-monitoring.md).
 
 - Siri and Shortcuts can open Ask. They receive no readings, reports or
   answers from the app.
