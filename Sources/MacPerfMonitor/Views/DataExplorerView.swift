@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import MacPerfMonitorCore
+import MacPerfMonitorRemote
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -9,6 +10,7 @@ struct DataExplorerView: View {
     @Environment(\.samplerModel) private var sampler
     @EnvironmentObject private var monitor: MonitorSelection
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var remote: RemoteMonitoring
     let onImport: (ImportedTrace) -> Void
     var onLegacy: () -> Void = {}
 
@@ -62,14 +64,20 @@ struct DataExplorerView: View {
         .onAppear {
             sampler?.addGPUConsumer()
             sampler?.addProcessConsumer()
-            explorer.start(source: sampler, identities: monitor.identities)
+            remote.setExplorerVisible(true)
+            if remote.isComparing { explorer.compare(comparedMacs) }
+            explorer.start(source: source, identities: monitor.identities)
+            openRemoteEvidence()
         }
+        .onChange(of: appState.remoteInvestigation?.mac) { _, _ in openRemoteEvidence() }
         .onDisappear {
             explorer.stop()
+            remote.setExplorerVisible(false)
             sampler?.removeGPUConsumer()
             sampler?.removeProcessConsumer()
         }
         .onChange(of: monitor.identities) { _, identities in explorer.setSelection(identities) }
+        .onChange(of: shown) { _, _ in showChosenMacs() }
         .onChange(of: explorer.processQuery) { _, _ in explorer.search(debounce: true) }
         .onReceive(
             sampler?.liveTick.eraseToAnyPublisher() ?? Empty<Void, Never>().eraseToAnyPublisher()
@@ -97,6 +105,80 @@ struct DataExplorerView: View {
             Text(importError ?? "")
         }
         .accessibilityIdentifier("explorer.workspace")
+    }
+
+    // MARK: Which Macs
+
+    /// What the charts show, so a change of Mac or of the ticked Macs is one
+    /// value to watch.
+    private struct Shown: Equatable {
+        var mac: Fingerprint?
+        var isComparing: Bool
+        var compared: [String]
+    }
+
+    private var shown: Shown {
+        Shown(
+            mac: remote.selectedMac?.id, isComparing: remote.isComparing,
+            compared: comparedMacs.map(\.id))
+    }
+
+    private var isLocal: Bool { remote.selectedMac == nil && !remote.isComparing }
+
+    private var source: (any ExplorerSource)? { remote.selectedMac ?? sampler }
+
+    private var comparedMacs: [ComparedMac] {
+        guard remote.isComparing else { return [] }
+        var macs: [ComparedMac] = []
+        if remote.comparesThisMac, let sampler {
+            macs.append(
+                ComparedMac(
+                    id: ExplorerMacs.thisMacID, name: t("This Mac"), chip: ThisMac.chip,
+                    source: sampler))
+        }
+        return macs
+            + remote.comparedMacs.map {
+                ComparedMac(
+                    id: $0.id.description, name: $0.name, chip: $0.record.chip, source: $0)
+            }
+    }
+
+    private func showChosenMacs() {
+        if !isLocal, inspectorPane == 2 { inspectorPane = 0 }
+        if remote.isComparing {
+            sourcePane = 0
+            inspectorPane = 0
+            explorer.compare(comparedMacs)
+        } else if explorer.isComparing || !explorer.isReading(from: source) {
+            explorer.compare([])
+            explorer.switchSource(to: source, identities: monitor.identities)
+        }
+    }
+
+    /// Opens the evidence for another Mac's warning, on that Mac.
+    private func investigate(_ alert: MacPerfMonitorCore.Alert, on mac: RemoteMac) {
+        guard let request = AlertInvestigation(alerts: [alert]) else { return }
+        investigate(request, on: mac)
+    }
+
+    /// Follows a click on another Mac's notification.
+    private func openRemoteEvidence() {
+        guard let pending = appState.remoteInvestigation, remote.selectedMac?.id == pending.mac,
+            let mac = remote.selectedMac
+        else { return }
+        appState.remoteInvestigation = nil
+        investigate(pending.request, on: mac)
+    }
+
+    private func investigate(_ request: AlertInvestigation, on mac: RemoteMac) {
+        for identity in mac.selection.identities { mac.selection.remove(identity) }
+        for identity in request.identities { mac.selection.add(identity) }
+        remote.select(mac.id)
+        // The switch clears what was on screen, so it has to come first.
+        inspectorPane = 0
+        explorer.compare([])
+        explorer.switchSource(to: mac, identities: request.identities)
+        explorer.investigate(request)
     }
 
     private var toolbar: some View {
@@ -185,11 +267,12 @@ struct DataExplorerView: View {
                 Button("Export process trace", systemImage: "square.and.arrow.up") {
                     showExport = true
                 }
-                .disabled(monitor.identities.isEmpty || sampler == nil)
+                .disabled(monitor.identities.isEmpty || sampler == nil || !isLocal)
                 Button("Import trace", systemImage: "square.and.arrow.down") { importTrace() }
                     .disabled(openingTrace)
                 Divider()
                 Button("Process monitor", systemImage: "chart.xyaxis.line", action: onLegacy)
+                    .disabled(!isLocal)
             } label: {
                 Image(systemName: "ellipsis.circle").frame(width: 24, height: 22)
             }
@@ -239,13 +322,21 @@ struct DataExplorerView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Picker("Sources", selection: $sourcePane) {
-                Text("Metrics").tag(0)
-                Text("Processes").tag(1)
+            ExplorerMacsSection(explorer: explorer) { mac, alert in investigate(alert, on: mac) }
+            Divider()
+            if remote.isComparing {
+                Text("Processes belong to one Mac, so only machine charts are compared.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).padding(10)
+            } else {
+                Picker("Sources", selection: $sourcePane) {
+                    Text("Metrics").tag(0)
+                    Text("Processes").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(10)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(10)
             if sourcePane == 0 { metricSources } else { processSources }
         }
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
@@ -370,6 +461,15 @@ struct DataExplorerView: View {
 
     private var timelineHeader: some View {
         HStack(spacing: 8) {
+            if let mac = remote.selectedMac {
+                ExplorerMacLabel(mac: mac)
+            } else if remote.isComparing {
+                Label(
+                    t("Comparing %@ Macs", String(explorer.compared.count)),
+                    systemImage: "desktopcomputer"
+                )
+                .font(.caption.weight(.semibold))
+            }
             Text(
                 TrendStatistics.intervalText(
                     start: explorer.domain.lowerBound.timeIntervalSinceReferenceDate,
@@ -491,8 +591,12 @@ struct DataExplorerView: View {
                 }.buttonStyle(.plain)
                 Spacer(minLength: 0)
                 scaleControl(lane)
-                Text(lane.definition.isProcess ? t("Processes") : t("Machine"))
-                    .font(.caption2).foregroundStyle(.secondary)
+                if explorer.isComparing {
+                    seriesPicker(lane)
+                } else {
+                    Text(lane.definition.isProcess ? t("Processes") : t("Machine"))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
                 Button {
                     explorer.focusedLaneID = explorer.focusedLaneID == lane.id ? nil : lane.id
                     explorer.selectedLaneID = lane.id
@@ -545,13 +649,34 @@ struct DataExplorerView: View {
         .background(explorer.selectedLaneID == lane.id ? Color.accentColor.opacity(0.035) : .clear)
     }
 
+    /// A comparison draws one line for each Mac, so a chart with several
+    /// series shows one of them.
+    @ViewBuilder private func seriesPicker(_ lane: ExplorerLane) -> some View {
+        if case .system(let fields) = lane.definition.source, fields.count > 1 {
+            Picker(
+                "Series",
+                selection: Binding(
+                    get: { explorer.comparedSeries[lane.id] ?? 0 },
+                    set: { explorer.compareSeries($0, in: lane.id) })
+            ) {
+                ForEach(Array(fields.enumerated()), id: \.offset) { index, field in
+                    Text(field.name).tag(index)
+                }
+            }
+            .labelsHidden().pickerStyle(.menu).controlSize(.small).fixedSize()
+        }
+    }
+
     private var inspector: some View {
         VStack(spacing: 0) {
-            Picker("Inspector", selection: $inspectorPane) {
-                Text("Values").tag(0)
-                Text("Processes").tag(1)
-                Text("Hardware").tag(2)
-            }.pickerStyle(.segmented).labelsHidden().padding(10)
+            if !explorer.isComparing {
+                Picker("Inspector", selection: $inspectorPane) {
+                    Text("Values").tag(0)
+                    Text("Processes").tag(1)
+                    // The inventory is read on this Mac.
+                    if isLocal { Text("Hardware").tag(2) }
+                }.pickerStyle(.segmented).labelsHidden().padding(10)
+            }
             if inspectorPane == 0 {
                 ExplorerValueInspector(explorer: explorer, cursor: explorer.cursor)
             } else if inspectorPane == 1 {
@@ -661,8 +786,18 @@ struct DataExplorerView: View {
             Circle().fill(explorer.followsLive ? .green : .secondary).frame(width: 6, height: 6)
             Text(explorer.followsLive ? t("Following live") : t("Fixed time window"))
             Text(t("%@ charts", String(explorer.lanes.count)))
+            if let mac = remote.selectedMac { ExplorerMacNotes(mac: mac) }
             Spacer(minLength: 8)
-            if !explorer.hasHistory {
+            if explorer.isComparing {
+                if !explorer.comparisonProblems.isEmpty {
+                    Label(
+                        t("Macs not answering: %@", String(explorer.comparisonProblems.count)),
+                        systemImage: "wifi.slash"
+                    )
+                    .foregroundStyle(.orange)
+                    .help(explorer.comparisonProblems.values.sorted().joined(separator: "\n"))
+                }
+            } else if !explorer.hasHistory {
                 Text("History unavailable; live samples only")
             } else if !explorer.usesRecordedHistory {
                 Text("Live samples, not recorded")
@@ -742,6 +877,10 @@ private struct ExplorerValueInspector: View {
                             .font(.caption2).foregroundStyle(.secondary)
                         }
                     }
+                    Divider()
+                }
+                if explorer.isComparing {
+                    ExplorerBalanceList(explorer: explorer)
                     Divider()
                 }
                 ExplorerCursorValues(explorer: explorer, cursor: cursor)

@@ -5,7 +5,8 @@ import SwiftUI
 ///
 /// Organised into focused tabs rather than one long scrolling column: General
 /// (startup, mode, about), Menu Bar & Dock (where the app shows itself), Alerts
-/// (every alert, each in its own headed section), and Advanced (the
+/// (every alert, each in its own headed section), Sharing (remote monitoring), and
+/// Advanced (the
 /// privileged-helper coverage and the on-disk storage cap). Each tab is a short
 /// `Form`; they all read the environment objects injected by the Settings scene
 /// in `MacPerfMonitorApp`.
@@ -18,6 +19,8 @@ struct SettingsView: View {
                 .tabItem { Label("Menu Bar & Dock", systemImage: "menubar.rectangle") }
             AlertsSettingsView()
                 .tabItem { Label("Alerts", systemImage: "bell") }
+            SharingSettingsView()
+                .tabItem { Label("Sharing", systemImage: "network") }
             AdvancedSettingsView()
                 .tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }
         }
@@ -982,7 +985,7 @@ private struct AdvancedSettingsView: View {
 
 /// A highlighted advisory banner for Settings, in the app's warning language
 /// (orange tint + triangle glyph), matching the `InsightCard` fill+border recipe.
-private struct WarningBanner: View {
+struct WarningBanner: View {
     let text: LocalizedStringKey
     var body: some View {
         HStack(alignment: .top, spacing: 10) {

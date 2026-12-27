@@ -7,5 +7,6 @@ enum AppLog {
     static let sampler = Logger(subsystem: subsystem, category: "sampler")
     static let ui = Logger(subsystem: subsystem, category: "ui")
     static let alerts = Logger(subsystem: subsystem, category: "alerts")
+    static let remote = Logger(subsystem: subsystem, category: "remote")
     static let helper = Logger(subsystem: subsystem, category: "helper")
 }

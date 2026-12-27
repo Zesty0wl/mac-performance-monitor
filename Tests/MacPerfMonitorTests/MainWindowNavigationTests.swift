@@ -232,6 +232,7 @@ final class MainWindowNavigationTests: XCTestCase {
             .environmentObject(MonitorSelection())
             .environmentObject(ProcessGroupStore.shared)
             .environmentObject(AppComponentsManager())
+            .environmentObject(RemoteMonitoring(model: sampler))
         let controller = NSHostingController(rootView: root)
         let window = NSWindow(contentViewController: controller)
         window.title = "Main navigation test"

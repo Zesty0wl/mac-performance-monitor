@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import MacPerfMonitorCore
+import MacPerfMonitorRemote
 import UserNotifications
 
 /// Encodes and decodes the process identity carried in a notification's
@@ -61,6 +62,37 @@ enum AlertUserInfo {
             request.isValid
         else { return nil }
         return request
+    }
+}
+
+/// Where a click on a remote monitoring notification leads.
+enum RemoteUserInfo {
+    private static let settingsKey = "uk.co.bzwrd.macperfmonitor.remote.settings"
+    private static let explorerKey = "uk.co.bzwrd.macperfmonitor.remote.explorer"
+    private static let evidenceKey = "uk.co.bzwrd.macperfmonitor.remote.evidence"
+
+    static func payload(for destination: RemoteNotice.Destination) -> [String: Any] {
+        switch destination {
+        case .settings: return [settingsKey: true]
+        case .explorer(let mac, let investigation):
+            var result: [String: Any] = [
+                explorerKey: mac.flatMap { try? JSONEncoder().encode($0) } ?? Data()
+            ]
+            var request = investigation
+            request?.records = nil
+            result[evidenceKey] = request.flatMap { try? JSONEncoder().encode($0) }
+            return result
+        }
+    }
+
+    static func destination(from userInfo: [AnyHashable: Any]) -> RemoteNotice.Destination? {
+        if userInfo[settingsKey] != nil { return .settings }
+        guard let mac = userInfo[explorerKey] as? Data else { return nil }
+        let request = (userInfo[evidenceKey] as? Data)
+            .flatMap { try? JSONDecoder().decode(AlertInvestigation.self, from: $0) }
+        return .explorer(
+            try? JSONDecoder().decode(Fingerprint.self, from: mac),
+            request.flatMap { $0.isValid ? $0 : nil })
     }
 }
 
@@ -162,6 +194,27 @@ final class AlertCenter {
                         "accessory notification failed: \(String(describing: error), privacy: .public)"
                     )
                 }
+            }
+        }
+    }
+
+    /// Remote monitoring news. The identifier is shared, so a newer message
+    /// replaces an unread older one.
+    func deliver(_ notice: RemoteNotice) {
+        guard let center else { return }
+        let content = UNMutableNotificationContent()
+        content.title = notice.title
+        content.body = notice.body
+        content.threadIdentifier = "remote"
+        content.userInfo = RemoteUserInfo.payload(for: notice.destination)
+        center.add(
+            UNNotificationRequest(
+                identifier: "uk.co.bzwrd.macperfmonitor.remote.\(notice.id)", content: content,
+                trigger: nil)
+        ) { error in
+            if let error {
+                AppLog.alerts.error(
+                    "remote notification failed: \(String(describing: error), privacy: .public)")
             }
         }
     }

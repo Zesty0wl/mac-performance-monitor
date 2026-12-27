@@ -1,0 +1,415 @@
+import Foundation
+import Network
+
+/// A viewer this Mac has paired with.
+public struct PairedViewer: Codable, Sendable, Equatable, Identifiable {
+    public var fingerprint: Fingerprint
+    public var name: String
+    public var pairedAt: Date
+    public var lastSeen: Date?
+    public var id: Fingerprint { fingerprint }
+
+    public init(fingerprint: Fingerprint, name: String, pairedAt: Date, lastSeen: Date? = nil) {
+        self.fingerprint = fingerprint
+        self.name = name
+        self.pairedAt = pairedAt
+        self.lastSeen = lastSeen
+    }
+}
+
+/// The shared Mac's side. It listens, decides who may connect, and passes
+/// each valid request to `answer`. It holds no data itself.
+///
+/// The order of checks: the address list before anything is read, then TLS
+/// with a known certificate, then the pairing again for every request. While a
+/// pairing code is open, an unknown certificate gets as far as answering the
+/// code and no further.
+public final class RemoteHost: @unchecked Sendable {
+    public static let preferredPort: UInt16 = 47_391
+
+    public enum State: Equatable, Sendable {
+        case stopped
+        case starting
+        case listening(port: UInt16)
+        case failed(String)
+    }
+
+    public enum Event: Sendable {
+        case state(State)
+        case paired(PairedViewer)
+        /// The fingerprints with an open connection.
+        case connected(Set<Fingerprint>)
+        case pairingEnded
+    }
+
+    public struct Limits: Sendable {
+        public var connections = 24
+        public var connectionsPerViewer = 3
+        public var pending = 12
+        public var pendingPerAddress = 4
+        public var handshake: TimeInterval = 10
+        public var idle: TimeInterval = 90
+        public var burst = 30.0
+        public var requestsPerSecond = 10.0
+        public init() {}
+    }
+
+    public typealias Answer =
+        @Sendable (RemoteCall, @escaping @Sendable (RemoteReply) -> Void) -> Void
+
+    private final class Client: @unchecked Sendable {
+        let connection: NWConnection
+        let address: NetworkAddress
+        let opened = Date()
+        var fingerprint: Fingerprint?
+        var lastUsed = Date()
+        var allowance: Double
+        var allowanceTime = Date()
+        var answering = false
+        init(_ connection: NWConnection, address: NetworkAddress, allowance: Double) {
+            self.connection = connection
+            self.address = address
+            self.allowance = allowance
+        }
+    }
+
+    private let queue = DispatchQueue(
+        label: "uk.co.bzwrd.macperfmonitor.remote.host", qos: .utility)
+    private let identity: RemoteIdentity
+    private let limits: Limits
+    private let answer: Answer
+    private let onEvent: @Sendable (Event) -> Void
+    // Everything below is touched only on `queue`.
+    private var listener: NWListener?
+    private var rules: [AddressRule] = []
+    private var viewers: [Fingerprint: PairedViewer] = [:]
+    private var clients: [ObjectIdentifier: Client] = [:]
+    private var pairing: PairingSession?
+    private var sweep: DispatchSourceTimer?
+    private var lastConnected: Set<Fingerprint> = []
+
+    public init(
+        identity: RemoteIdentity, limits: Limits = Limits(), answer: @escaping Answer,
+        onEvent: @escaping @Sendable (Event) -> Void
+    ) {
+        self.identity = identity
+        self.limits = limits
+        self.answer = answer
+        self.onEvent = onEvent
+    }
+
+    /// Tries the given port, then the ones after it, so an official release
+    /// and somebody's own build can share from one Mac.
+    public func start(port: UInt16, rules: [AddressRule], viewers: [PairedViewer]) {
+        queue.async { [self] in
+            stopNow()
+            self.rules = rules
+            self.viewers = Dictionary(viewers.map { ($0.fingerprint, $0) }) { $1 }
+            onEvent(.state(.starting))
+            listen(port: port, attemptsLeft: 10)
+        }
+    }
+
+    public func stop() {
+        queue.async { [self] in
+            stopNow()
+            onEvent(.state(.stopped))
+        }
+    }
+
+    /// Applies a new list at once: connections it no longer allows are closed.
+    public func update(rules: [AddressRule], viewers: [PairedViewer]) {
+        queue.async { [self] in
+            self.rules = rules
+            self.viewers = Dictionary(viewers.map { ($0.fingerprint, $0) }) { $1 }
+            for client in clients.values {
+                let removed = client.fingerprint.map { self.viewers[$0] == nil } ?? false
+                if removed || !AddressRule.permits(client.address, in: rules) { close(client) }
+            }
+        }
+    }
+
+    /// Opens a pairing code, replacing any other.
+    public func openPairing(
+        port: UInt16, addresses: [NetworkAddress], hostName: String
+    ) -> PairingCode {
+        let code = PairingCode(
+            fingerprint: identity.fingerprint, port: port, addresses: addresses,
+            hostName: hostName)
+        queue.async { [self] in pairing = PairingSession(code: code) }
+        return code
+    }
+
+    public func closePairing() {
+        queue.async { [self] in endPairing() }
+    }
+
+    // MARK: On the queue
+
+    private func endPairing() {
+        guard pairing != nil else { return }
+        pairing = nil
+        for client in clients.values where client.fingerprint.map({ viewers[$0] == nil }) ?? false {
+            close(client)
+        }
+        onEvent(.pairingEnded)
+    }
+
+    private func stopNow() {
+        listener?.stateUpdateHandler = nil
+        listener?.newConnectionHandler = nil
+        listener?.cancel()
+        listener = nil
+        sweep?.cancel()
+        sweep = nil
+        for client in clients.values { client.connection.cancel() }
+        clients = [:]
+        pairing = nil
+        reportConnected()
+    }
+
+    private func listen(port: UInt16, attemptsLeft: Int) {
+        do {
+            let parameters = try RemoteTransport.parameters(identity: identity, queue: queue) {
+                [weak self] fingerprint in self?.mayHandshake(fingerprint) ?? false
+            }
+            guard let requested = NWEndpoint.Port(rawValue: port) else {
+                throw RemoteConnectionError.unreachable
+            }
+            let listener = try NWListener(using: parameters, on: requested)
+            listener.newConnectionLimit = NWListener.InfiniteConnectionLimit
+            listener.newConnectionHandler = { [weak self] in self?.accept($0) }
+            listener.stateUpdateHandler = { [weak self, weak listener] state in
+                guard let self, let listener, listener === self.listener else { return }
+                switch state {
+                case .ready:
+                    self.startSweep()
+                    self.onEvent(.state(.listening(port: listener.port?.rawValue ?? port)))
+                case .failed(let error), .waiting(let error):
+                    listener.stateUpdateHandler = nil
+                    listener.cancel()
+                    self.listener = nil
+                    if case .posix(.EADDRINUSE) = error, attemptsLeft > 0, port < .max {
+                        self.listen(port: port + 1, attemptsLeft: attemptsLeft - 1)
+                    } else {
+                        self.onEvent(.state(.failed(error.localizedDescription)))
+                    }
+                default: break
+                }
+            }
+            self.listener = listener
+            listener.start(queue: queue)
+        } catch {
+            onEvent(.state(.failed(error.localizedDescription)))
+        }
+    }
+
+    /// Runs on `queue`, which TLS was told to use.
+    private func mayHandshake(_ fingerprint: Fingerprint) -> Bool {
+        viewers[fingerprint] != nil || pairing?.isOpen(at: Date()) == true
+    }
+
+    private func accept(_ connection: NWConnection) {
+        // Nothing has been read from the connection yet. Cancelling one that
+        // was never started closes it without a TLS handshake.
+        guard let address = NetworkAddress(connection.endpoint),
+            AddressRule.permits(address, in: rules), clients.count < limits.connections
+        else { return connection.cancel() }
+        let pending = clients.values.filter { $0.fingerprint == nil }
+        guard pending.count < limits.pending,
+            pending.filter({ $0.address == address }).count < limits.pendingPerAddress
+        else { return connection.cancel() }
+        let client = Client(connection, address: address, allowance: limits.burst)
+        clients[ObjectIdentifier(client)] = client
+        connection.stateUpdateHandler = { [weak self, weak client] state in
+            guard let self, let client else { return }
+            switch state {
+            case .ready: self.opened(client)
+            case .failed, .cancelled, .waiting: self.close(client)
+            default: break
+            }
+        }
+        connection.start(queue: queue)
+    }
+
+    private func opened(_ client: Client) {
+        guard client.fingerprint == nil,
+            let fingerprint = RemoteTransport.peer(of: client.connection),
+            mayHandshake(fingerprint),
+            clients.values.filter({ $0.fingerprint == fingerprint }).count
+                < limits.connectionsPerViewer
+        else { return close(client) }
+        client.fingerprint = fingerprint
+        client.lastUsed = Date()
+        reportConnected()
+        read(client)
+    }
+
+    /// One request at a time per connection: the next is not read until this
+    /// one is answered, so a viewer cannot queue up work here.
+    private func read(_ client: Client) {
+        guard let fingerprint = client.fingerprint else { return close(client) }
+        let limit =
+            viewers[fingerprint] == nil
+            ? RemoteFrame.maximumPairingRequest : RemoteFrame.maximumRequest
+        RemoteTransport.receive(client.connection, limit: limit) { [weak self, weak client] in
+            guard let self, let client else { return }
+            guard case .success(let frame) = $0, frame.expanded == 0,
+                let request = Self.request(frame.body)
+            else { return self.close(client) }
+            self.handle(request, from: client)
+        }
+    }
+
+    /// A request this version does not know is answered, not dropped, so a
+    /// newer viewer can say what is wrong.
+    private static func request(_ body: Data) -> (id: UInt32, call: RemoteCall?)? {
+        if let request = try? RemoteFrame.decode(RemoteRequest.self, body: body, expanded: 0) {
+            return (request.id, request.call)
+        }
+        struct Header: Decodable { var id: UInt32 }
+        return (try? JSONDecoder().decode(Header.self, from: body)).map { ($0.id, nil) }
+    }
+
+    private func handle(_ request: (id: UInt32, call: RemoteCall?), from client: Client) {
+        guard let fingerprint = client.fingerprint, clients[ObjectIdentifier(client)] != nil
+        else { return }
+        client.lastUsed = Date()
+        if case .pair(let proof, let name)? = request.call {
+            return pair(proof: proof, name: name, id: request.id, client: client)
+        }
+        guard viewers[fingerprint] != nil else {
+            return send(.failed(.notPaired), id: request.id, to: client, thenClose: true)
+        }
+        guard let call = request.call else {
+            return send(.failed(.unsupported), id: request.id, to: client)
+        }
+        guard call.isValid else {
+            return send(.failed(.badRequest), id: request.id, to: client)
+        }
+        let delay = spend(client)
+        client.answering = true
+        queue.asyncAfter(deadline: .now() + delay) { [weak self, weak client] in
+            guard let self, let client else { return }
+            self.answer(call) { [weak self, weak client] reply in
+                guard let self, let client else { return }
+                self.queue.async {
+                    client.answering = false
+                    // The viewer may have been removed while this was read.
+                    guard self.viewers[fingerprint] != nil else { return self.close(client) }
+                    self.send(reply, id: request.id, to: client)
+                }
+            }
+        }
+    }
+
+    /// Seconds to hold a request so the viewer stays within its rate.
+    private func spend(_ client: Client) -> TimeInterval {
+        let now = Date()
+        client.allowance = min(
+            limits.burst,
+            client.allowance + max(0, now.timeIntervalSince(client.allowanceTime))
+                * limits.requestsPerSecond)
+        client.allowanceTime = now
+        client.allowance -= 1
+        return client.allowance >= 0 ? 0 : -client.allowance / limits.requestsPerSecond
+    }
+
+    private func pair(proof: Data, name: String, id: UInt32, client: Client) {
+        guard let fingerprint = client.fingerprint else { return close(client) }
+        let accepted =
+            proof.count == 32
+            && pairing?.accepts(proof: proof, viewer: fingerprint, at: Date()) == true
+        guard accepted else {
+            send(.failed(.codeRejected), id: id, to: client, thenClose: true)
+            if let pairing, !pairing.isOpen(at: Date()) { endPairing() }
+            return
+        }
+        pairing = nil
+        let viewer = PairedViewer(
+            fingerprint: fingerprint, name: RemoteText.name(name), pairedAt: Date(),
+            lastSeen: Date())
+        viewers[fingerprint] = viewer
+        // Anyone else who was part-way through answering the code is dropped.
+        for other in clients.values
+        where other.fingerprint.map({ viewers[$0] == nil }) ?? false { close(other) }
+        onEvent(.paired(viewer))
+        onEvent(.pairingEnded)
+        reportConnected()
+        answer(.status) { [weak self, weak client] reply in
+            guard let self, let client else { return }
+            self.queue.async {
+                if case .status(let status) = reply {
+                    self.send(.paired(status), id: id, to: client)
+                } else {
+                    self.send(reply, id: id, to: client)
+                }
+            }
+        }
+    }
+
+    private func send(
+        _ reply: RemoteReply, id: UInt32, to client: Client, thenClose: Bool = false
+    ) {
+        guard clients[ObjectIdentifier(client)] != nil else { return }
+        let data: Data
+        do {
+            data = try RemoteFrame.encode(RemoteResponse(id: id, reply: reply), compress: true)
+        } catch {
+            let failure: RemoteFailure =
+                error as? RemoteFrame.Failure == .tooLarge ? .tooMuchData : .failed
+            guard
+                let fallback = try? RemoteFrame.encode(
+                    RemoteResponse(id: id, reply: .failed(failure)), compress: false)
+            else { return close(client) }
+            data = fallback
+        }
+        client.lastUsed = Date()
+        client.connection.send(
+            content: data,
+            completion: .contentProcessed { [weak self, weak client] error in
+                guard let self, let client else { return }
+                if error != nil || thenClose {
+                    self.close(client)
+                } else {
+                    client.lastUsed = Date()
+                    self.read(client)
+                }
+            })
+    }
+
+    private func close(_ client: Client) {
+        guard clients.removeValue(forKey: ObjectIdentifier(client)) != nil else { return }
+        client.connection.stateUpdateHandler = nil
+        client.connection.cancel()
+        reportConnected()
+    }
+
+    private func reportConnected() {
+        let connected = Set(clients.values.compactMap(\.fingerprint).filter { viewers[$0] != nil })
+        guard connected != lastConnected else { return }
+        lastConnected = connected
+        onEvent(.connected(connected))
+    }
+
+    private func startSweep() {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 5, repeating: 5, leeway: .seconds(1))
+        timer.setEventHandler { [weak self] in self?.sweepNow(Date()) }
+        timer.resume()
+        sweep?.cancel()
+        sweep = timer
+    }
+
+    private func sweepNow(_ now: Date) {
+        if let pairing, !pairing.isOpen(at: now) { endPairing() }
+        for client in clients.values {
+            let unpaired = client.fingerprint.map { viewers[$0] == nil } ?? true
+            if unpaired, now.timeIntervalSince(client.opened) > limits.handshake {
+                close(client)
+            } else if !client.answering, now.timeIntervalSince(client.lastUsed) > limits.idle {
+                close(client)
+            }
+        }
+    }
+}

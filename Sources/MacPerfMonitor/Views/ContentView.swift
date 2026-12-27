@@ -166,6 +166,7 @@ struct ContentView: View {
     @EnvironmentObject private var helper: HelperManager
     @EnvironmentObject private var loginItem: LoginItemManager
     @EnvironmentObject private var monitor: MonitorSelection
+    @EnvironmentObject private var remote: RemoteMonitoring
 
     /// The window's tab, selection and Explorer workspace. Owned by
     /// `MainWindowGate`, which unmounts this view whenever the window is hidden
@@ -309,6 +310,7 @@ struct ContentView: View {
     private func consumeExplorerFocus() {
         guard let link = appState.explorerFocus else { return }
         appState.explorerFocus = nil
+        showThisMac()
         session.importedTrace = nil
         session.investigationRevision &+= 1
         for identity in monitor.identities { monitor.remove(identity) }
@@ -317,10 +319,19 @@ struct ContentView: View {
         tab = .analytics
     }
 
+    /// Links and warnings from this Mac must not open on another one.
+    private func showThisMac() {
+        guard remote.selectedMac != nil || remote.isComparing else { return }
+        remote.select(nil)
+        explorer.compare([])
+        explorer.switchSource(to: nil, identities: [])
+    }
+
     private func consumeAlertInvestigation() {
         guard let request = appState.alertInvestigation else { return }
         appState.alertInvestigation = nil
         appState.navigationTarget = nil
+        showThisMac()
         session.importedTrace = nil
         session.investigationRevision &+= 1
         for identity in monitor.identities { monitor.remove(identity) }

@@ -3,6 +3,8 @@ import MacPerfMonitorCore
 
 // mpm: read-only access to Mac Performance Monitor's recorded history, for
 // people and AI agents. It never writes to the database; see AgentStore.
+// `mpm share` is the exception to "read-only": it asks the running app to
+// change who may view this Mac. See Share.swift.
 
 let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
 
@@ -16,6 +18,7 @@ struct Options {
         var index = 0
         let valued: Set<String> = [
             "--db", "--format", "--limit", "--last", "--at", "--from", "--to", "--app",
+            "--allow",
         ]
         while index < arguments.count {
             let argument = arguments[index]
@@ -44,7 +47,7 @@ func fail(_ message: String) -> Never {
 func usage() -> String {
     """
     mpm \(version): read this Mac's performance history, recorded by Mac Performance Monitor.
-    Read-only: it never changes the database.
+    It never changes the database.
 
     Usage:
       mpm schema                         Views, columns, units and rules (Markdown)
@@ -57,6 +60,8 @@ func usage() -> String {
       mpm link PART [time] [--open]      A link that opens the matching charts
       mpm prompt                         A prompt to paste into an AI agent
       mpm mcp                            Run as an MCP server (stdin/stdout)
+      mpm share ...                      Let other Macs on this network view this one
+                                         (mpm share help)
 
     PART: \(AskArea.agentNames.joined(separator: ", "))
     time: --last MINUTES (default 60) | --at HH:MM | --from TIME [--to TIME]
@@ -94,6 +99,9 @@ func area() -> AskArea {
 }
 
 switch options.command {
+case "share":
+    runShare(options)
+
 case nil, "help", "-h", "--help":
     print(usage())
 

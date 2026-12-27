@@ -16,6 +16,21 @@ final class CombinedMenuBarPanelSelection: ObservableObject {
     }
 }
 
+/// Says who is looking at this Mac, whenever somebody is.
+private struct ViewerIndicator: View {
+    @ObservedObject var remote: RemoteMonitoring
+
+    var body: some View {
+        let names = remote.connectedViewers.map(\.name)
+        if !names.isEmpty {
+            Label(
+                t("Being viewed by %@", names.joined(separator: ", ")), systemImage: "eye.fill"
+            )
+            .font(.caption).foregroundStyle(.green).lineLimit(2)
+        }
+    }
+}
+
 struct CombinedMenuBarContentView: View {
     @EnvironmentObject private var model: SamplerModel
     @EnvironmentObject private var appState: AppState
@@ -51,6 +66,7 @@ struct CombinedMenuBarContentView: View {
                 .id(selection.panel)
             Divider()
             commandBar
+            if let remote = RemoteMonitoring.current { ViewerIndicator(remote: remote) }
             MenuVersionFooter()
         }
         .padding(12)

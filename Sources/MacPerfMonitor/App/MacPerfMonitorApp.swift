@@ -3,6 +3,7 @@ import AppKit
 import Combine
 import MacPerfMonitorCore
 import MacPerfMonitorIPC
+import MacPerfMonitorRemote
 import ServiceManagement
 import SwiftUI
 import UserNotifications
@@ -148,6 +149,7 @@ struct MacPerfMonitorApp: App {
                     .environmentObject(appDelegate.fullDiskAccessManager)
                     .environmentObject(appDelegate.loginItemManager)
                     .environmentObject(appDelegate.monitorSelection)
+                    .environmentObject(appDelegate.remote)
                     .environmentObject(appDelegate.groupStore)
                     .environmentObject(appDelegate.components)
             }
@@ -217,6 +219,7 @@ struct MacPerfMonitorApp: App {
                     .environmentObject(appDelegate.components)
                     .environmentObject(appDelegate.menuBarConfiguration)
                     .environmentObject(appDelegate.updateController)
+                    .environmentObject(appDelegate.remote)
             }
         }
 
@@ -382,6 +385,9 @@ final class AppState: ObservableObject {
     /// select the process, then clears it. Nil when there is nothing pending.
     @Published var navigationTarget: ProcessIdentity?
     @Published var alertInvestigation: AlertInvestigation?
+    /// Evidence on another Mac, from a notification. Explorer takes it once it
+    /// is showing that Mac.
+    @Published var remoteInvestigation: (request: AlertInvestigation, mac: Fingerprint)?
     /// Set by Ask's chart cards: open Explorer on these charts, this period
     /// and these apps. ContentView consumes and clears it.
     @Published var explorerFocus: AskChartLink?
@@ -476,6 +482,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
         sampler: model,
         openChart: { [weak self] link in self?.openAskChart(link) })
     let components = AppComponentsManager()
+    /// Sharing this Mac with paired viewers, and viewing other Macs.
+    lazy var remote = RemoteMonitoring(model: model)
     let languageManager = AppLanguageManager()
     let alertSettings = AlertSettings()
     let alertCenter = AlertCenter()
@@ -651,6 +659,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             }
             .store(in: &cancellables)
 
+        // Remote monitoring. Does nothing on the network unless it was turned on.
+        remote.onNotice = { [alertCenter] notice in alertCenter.deliver(notice) }
+        remote.start()
+
         // Wire the privileged helper: read its current status, install the
         // reader if the user already enabled it, and arm the one-time prompt
         // otherwise. Approval happens out of process, so the status is also
@@ -729,7 +741,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
     /// Whether the app has any reason to keep running once its last window has
     /// closed: a menu bar item to show, or history to record.
     private var hasBackgroundReasonToRun: Bool {
-        components.state.keepsRunningWithoutWindows
+        components.state.keepsRunningWithoutWindows || remote.keepsRunning
     }
 
     /// Quit when the last window closes and there is nothing left to do. An app
@@ -783,6 +795,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
     /// stopping it here is tidier and immediate.
     func applicationWillTerminate(_ notification: Notification) {
         model.setPerAppNetworkTracking(false)
+        remote.stop()
     }
 
     /// One-shot guard so the main window registers exactly one per-process consumer
@@ -965,6 +978,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
         considerGitHubStarPrompt()
     }
 
+    /// Where a remote monitoring notification leads.
+    private func open(_ destination: RemoteNotice.Destination) {
+        switch destination {
+        case .settings:
+            NotificationCenter.default.post(name: .macperfmonitorShowSettings, object: nil)
+        case .explorer(let id, let investigation):
+            if let id, let mac = remote.macs.first(where: { $0.id == id }) {
+                appState.remoteInvestigation = investigation.map { ($0, mac.id) }
+                remote.select(mac.id)
+            }
+            appState.requestedMainTab = .analytics
+            WindowOpenBridge.shared.open(id: WindowID.main)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     // MARK: - UNUserNotificationCenterDelegate
 
     /// Present alert banners even while MacPerfMonitor is frontmost. As a menubar app
@@ -990,6 +1019,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let userInfo = response.notification.request.content.userInfo
+        if let destination = RemoteUserInfo.destination(from: userInfo) {
+            open(destination)
+            completionHandler()
+            return
+        }
         if AlertUserInfo.opensEnergy(from: userInfo) {
             appState.alertInvestigation = nil
             appState.navigationTarget = nil

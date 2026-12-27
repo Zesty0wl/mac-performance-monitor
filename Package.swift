@@ -79,12 +79,22 @@ let package = Package(
             dependencies: ["MacPerfMonitorIPC", "MacPerfMonitorCore"]
         ),
 
+        // Remote monitoring: keys, pairing, the encrypted connection between two
+        // Macs, and the local channel `mpm share` uses. Only the app and `mpm`
+        // link it. The privileged helper must never depend on it, so nothing
+        // that arrives over the network can reach code that runs as root
+        // (Scripts/bundle.sh checks the built helper).
+        .target(
+            name: "MacPerfMonitorRemote",
+            dependencies: ["MacPerfMonitorCore"]
+        ),
+
         // `mpm`: read-only command-line access to the recorded history for AI
         // agents (Claude Code, Codex), and their MCP server (`mpm mcp`). Bundled
         // in Contents/MacOS by Scripts/bundle.sh. Never writes to the database.
         .executableTarget(
             name: "mpm",
-            dependencies: ["MacPerfMonitorCore"]
+            dependencies: ["MacPerfMonitorCore", "MacPerfMonitorRemote"]
         ),
 
         // The SwiftUI app: menubar, windows, views, view models. Built from the
@@ -95,6 +105,7 @@ let package = Package(
             dependencies: [
                 "MacPerfMonitorCore",
                 "MacPerfMonitorIPC",
+                "MacPerfMonitorRemote",
                 "Sparkle",
             ]
             // No `resources:` for localization. The String Catalog lives at
@@ -129,8 +140,12 @@ let package = Package(
             dependencies: ["MacPerfMonitorIPC", "MacPerfMonitorCore"]
         ),
         .testTarget(
+            name: "MacPerfMonitorRemoteTests",
+            dependencies: ["MacPerfMonitorRemote", "MacPerfMonitorCore"]
+        ),
+        .testTarget(
             name: "MacPerfMonitorTests",
-            dependencies: ["MacPerfMonitor", "MacPerfMonitorCore"]
+            dependencies: ["MacPerfMonitor", "MacPerfMonitorCore", "MacPerfMonitorRemote"]
         ),
     ],
     swiftLanguageModes: [.v5]

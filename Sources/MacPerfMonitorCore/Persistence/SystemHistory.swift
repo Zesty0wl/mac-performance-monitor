@@ -7,7 +7,7 @@ import GRDB
 /// query. `totalRAM`/`free` are not stored in the aggregates, so they are not
 /// part of this point; the live stacked bar (which must sum to total RAM) uses
 /// the current `SystemSample` instead.
-public struct SystemHistoryPoint: Sendable, Identifiable, Equatable {
+public struct SystemHistoryPoint: Sendable, Identifiable, Equatable, Codable {
     /// The highest raw value inside the bucket this point summarises. Set for
     /// points read from the minute and hour tiers, whose value is a mean; nil
     /// for a raw sample, whose peak is itself. The charts draw the mean as the
@@ -245,7 +245,7 @@ public struct SystemHistoryPoint: Sendable, Identifiable, Equatable {
 /// Per-bucket extrema stored alongside the means in the minute and hour
 /// tiers. Used for both `peaks` and `minima`; optional fields distinguish an
 /// unrecorded extremum from a measured zero.
-public struct SystemHistoryPeaks: Sendable, Equatable {
+public struct SystemHistoryPeaks: Sendable, Equatable, Codable {
     public var pressurePercent: Double
     public var cpuLoad: Double
     public var networkInBytesPerSec: Double

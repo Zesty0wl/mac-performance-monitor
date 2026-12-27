@@ -2838,21 +2838,7 @@ final class SamplerModel: ObservableObject {
         }
         readQueue.async {
             let result = Result {
-                let duration = domain.upperBound.timeIntervalSince(domain.lowerBound)
-                var tier = try store.finestGranularityCovering(
-                    from: domain.lowerBound, to: domain.upperBound)
-                if duration > 2 * 86_400 {
-                    tier = .hour
-                } else if duration > 2 * 3600, tier == .raw {
-                    tier = .minute
-                }
-                return try ExplorerWindowData(
-                    domain: domain, granularity: tier,
-                    system: store.systemHistory(
-                        from: domain.lowerBound, to: domain.upperBound, granularity: tier),
-                    processes: store.explorerProcessHistories(
-                        identities: identities,
-                        from: domain.lowerBound, to: domain.upperBound, granularity: tier))
+                try store.explorerWindow(domain, identities: identities)
             }
             DispatchQueue.main.async { completion(result) }
         }
@@ -2885,9 +2871,7 @@ final class SamplerModel: ObservableObject {
         let freshness = max(60, Self.configuredStandardResInterval())
         readQueue.async {
             let result = Result {
-                let tier = try store.finestGranularityCovering(from: date, to: date)
-                return try store.explorerProcessesAt(
-                    date, granularity: tier, rawFreshness: freshness)
+                try store.explorerObservations(at: date, freshness: freshness)
             }
             DispatchQueue.main.async { completion(result) }
         }
@@ -2903,9 +2887,7 @@ final class SamplerModel: ObservableObject {
         let freshness = max(15, Self.configuredHighResInterval() * 3)
         readQueue.async {
             let result = Result {
-                let tier = try store.finestGranularityCovering(from: date, to: date)
-                return try store.explorerMachineRecordAt(
-                    date, granularity: tier, rawFreshness: freshness)
+                try store.explorerRecord(at: date, freshness: freshness)
             }
             DispatchQueue.main.async { completion(result) }
         }

@@ -41,7 +41,7 @@ public enum HistoryWindow: String, Sendable, CaseIterable, Identifiable {
 
     /// Which stored tier backs queries for this window. The raw tier only holds
     /// two hours (section 6), so anything longer reads the aggregates.
-    public enum Granularity: Sendable, Equatable {
+    public enum Granularity: String, Sendable, Equatable, Codable {
         case raw, minute, hour
 
         /// How far apart the rows of this tier are, nominally: one a minute,

@@ -1,0 +1,415 @@
+import Combine
+import Foundation
+import MacPerfMonitorCore
+import MacPerfMonitorRemote
+
+/// A shared Mac this one is paired with, as a source for Explorer.
+///
+/// Times are corrected for the difference between the two clocks before
+/// anything else sees them. A process's start time is the exception: it is
+/// part of the process's identity on the other Mac, so it is passed back
+/// unchanged.
+@MainActor
+final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
+    enum State: Equatable {
+        case idle, connecting, online
+        case offline(String)
+
+        var isOffline: Bool { if case .offline = self { return true } else { return false } }
+    }
+
+    /// Who needs this Mac's readings, which decides how often it is asked.
+    enum Demand { case none, background, shown }
+
+    @Published private(set) var record: PairedMac
+    @Published private(set) var state = State.idle
+    @Published private(set) var status: RemoteStatus?
+    /// Seconds the other clock is ahead of this one; zero when they agree.
+    @Published private(set) var clockOffset: TimeInterval = 0
+    @Published private(set) var alerts: [MacPerfMonitorCore.Alert] = []
+    /// The processes picked in Explorer. Kept for each Mac, because the same
+    /// process ID means something else on another one.
+    let selection = MonitorSelection()
+
+    /// Called after every status answer.
+    var onStatus: (RemoteMac) -> Void = { _ in }
+    var onRecordChange: (RemoteMac) -> Void = { _ in }
+
+    /// When this Mac stopped answering, on a clock that stops during sleep.
+    private(set) var offlineSince: TimeInterval?
+    private(set) var hasBeenOnline = false
+
+    private let identity: RemoteIdentity
+    private var client: RemoteClient?
+    private var connecting: Task<RemoteClient, Error>?
+    private var polling: Task<Void, Never>?
+    private var demand = Demand.none
+    private var live: RemoteLive?
+    private var lastFailure: (date: Date, error: Error)?
+
+    nonisolated let id: Fingerprint
+    var name: String { record.name }
+
+    init(record: PairedMac, identity: RemoteIdentity, client: RemoteClient? = nil) {
+        self.record = record
+        self.identity = identity
+        self.client = client
+        id = record.fingerprint
+    }
+
+    func setNotifies(_ notifies: Bool) { record.notifies = notifies }
+
+    func setDemand(_ new: Demand) {
+        guard new != demand else { return }
+        demand = new
+        polling?.cancel()
+        polling = nil
+        guard new != .none else { return disconnect() }
+        polling = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let pause = await self?.poll() else { return }
+                try? await Task.sleep(for: .seconds(pause))
+            }
+        }
+    }
+
+    func disconnect() {
+        connecting?.cancel()
+        connecting = nil
+        client?.close()
+        client = nil
+        live = nil
+        offlineSince = nil
+        lastFailure = nil
+        state = .idle
+    }
+
+    /// Asks once, and returns the seconds to wait before asking again.
+    private func poll() async -> TimeInterval {
+        do {
+            if isRecordingHistory || status == nil || demand != .shown {
+                try await refreshStatus()
+            } else if case .live(let live) = try await ask(.live) {
+                self.live = live
+                if Date().timeIntervalSince(statusDate) > 10 { try await refreshStatus() }
+            }
+        } catch {
+            return demand == .shown ? 5 : 30
+        }
+        guard demand == .shown else { return 30 }
+        return isRecordingHistory ? 5 : 2
+    }
+
+    private var statusDate = Date.distantPast
+
+    private func refreshStatus() async throws {
+        let sent = Date()
+        guard case .status(let status) = try await ask(.status) else { return }
+        accept(status, sent: sent)
+    }
+
+    private func accept(_ raw: RemoteStatus, sent: Date) {
+        let received = Date()
+        let travel = received.timeIntervalSince(sent)
+        let measured = raw.time.timeIntervalSince(sent.addingTimeInterval(travel / 2))
+        clockOffset = Self.offset(current: clockOffset, measured: measured, travel: travel)
+        let status = raw.cleaned()
+        self.status = status
+        statusDate = received
+        let offset = -clockOffset
+        let alerts = status.alerts.map { $0.shifted(by: offset) }
+        if alerts != self.alerts { self.alerts = alerts }
+        if status.name != record.name || status.chip != record.chip {
+            record.name = status.name
+            record.chip = status.chip
+            onRecordChange(self)
+        }
+        onStatus(self)
+    }
+
+    /// Small differences are measurement noise and are ignored, and a known
+    /// one is kept until it has clearly changed. A correction that wandered
+    /// would draw the same reading twice, a moment apart.
+    nonisolated static func offset(
+        current: TimeInterval, measured: TimeInterval, travel: TimeInterval
+    ) -> TimeInterval {
+        guard measured.isFinite, travel >= 0 else { return current }
+        let noise = max(0.5, travel)
+        if abs(measured - current) <= noise { return current }
+        return abs(measured) <= noise ? 0 : measured
+    }
+
+    // MARK: Asking
+
+    func ask(_ call: RemoteCall) async throws -> RemoteReply {
+        let client = try await connected()
+        do {
+            return try await client.send(call)
+        } catch let error as RemoteFailure {
+            throw error
+        } catch {
+            if self.client === client { self.client = nil }
+            failed(error)
+            throw error
+        }
+    }
+
+    private func connected() async throws -> RemoteClient {
+        if let client { return client }
+        if let lastFailure, Date().timeIntervalSince(lastFailure.date) < 3 {
+            throw lastFailure.error
+        }
+        if let connecting { return try await connecting.value }
+        if !state.isOffline { state = .connecting }
+        let task = Task { [record, identity] in
+            let client = try await RemoteClient.connect(to: record, identity: identity)
+            // The clocks are compared before any history is asked for.
+            let sent = Date()
+            guard case .status(let status) = try await client.send(.status, timeout: 10) else {
+                throw RemoteConnectionError.disconnected
+            }
+            try Task.checkCancellation()
+            self.opened(client)
+            self.accept(status, sent: sent)
+            return client
+        }
+        connecting = task
+        defer { if connecting == task { connecting = nil } }
+        do {
+            return try await task.value
+        } catch {
+            if !task.isCancelled { failed(error) }
+            throw error
+        }
+    }
+
+    private func opened(_ client: RemoteClient) {
+        self.client = client
+        state = .online
+        hasBeenOnline = true
+        offlineSince = nil
+        lastFailure = nil
+        if record.addresses.first != client.address {
+            record.prefer(client.address)
+            onRecordChange(self)
+        }
+    }
+
+    private func failed(_ error: Error) {
+        guard demand != .none else { return }
+        lastFailure = (Date(), error)
+        state = .offline(RemoteWording.describe(error))
+        if offlineSince == nil { offlineSince = ProcessInfo.processInfo.systemUptime }
+        live = nil
+    }
+
+    // MARK: ExplorerSource
+
+    var hasHistory: Bool { status?.hasHistory ?? true }
+    var isRecordingHistory: Bool { status.map { $0.hasHistory && $0.isRecording } ?? true }
+    var machineRecordingInterval: TimeInterval { status?.machineInterval ?? 15 }
+    var processRecordingInterval: TimeInterval { status?.processInterval ?? 60 }
+
+    var liveSystem: SystemSample? {
+        guard var system = live?.system ?? status?.system else { return nil }
+        system.timestamp.addTimeInterval(-clockOffset)
+        return system
+    }
+
+    var latest: Sampler.Snapshot? {
+        guard live != nil, let system = liveSystem else { return nil }
+        return Sampler.Snapshot(
+            system: system, processes: displayProcesses,
+            unreadableProcessCount: status?.unreadableProcesses ?? 0)
+    }
+
+    var displayProcesses: [ProcessSample] {
+        (live?.processes ?? []).map {
+            var process = $0
+            process.timestamp.addTimeInterval(-clockOffset)
+            return process
+        }
+    }
+
+    private func load<Value>(
+        _ call: @escaping (TimeInterval) -> RemoteCall, empty: @escaping () -> Value,
+        completion: @escaping (Result<Value, Error>) -> Void,
+        read: @escaping (RemoteReply, TimeInterval) -> Value?
+    ) {
+        Task {
+            do {
+                // Connect first, so the clock difference is known.
+                _ = try await connected()
+                let offset = clockOffset
+                guard let value = read(try await ask(call(offset)), offset) else {
+                    throw RemoteFailure.failed
+                }
+                completion(.success(value))
+            } catch RemoteFailure.historyUnavailable {
+                completion(.success(empty()))
+            } catch {
+                completion(.failure(RemoteWording.Problem(error)))
+            }
+        }
+    }
+
+    func loadExplorerWindow(
+        domain: ClosedRange<Date>, identities: [ProcessIdentity],
+        completion: @escaping (Result<ExplorerWindowData, Error>) -> Void
+    ) {
+        load(
+            {
+                .window(
+                    from: domain.lowerBound.addingTimeInterval($0),
+                    to: domain.upperBound.addingTimeInterval($0), identities: identities)
+            },
+            empty: {
+                ExplorerWindowData(domain: domain, granularity: .raw, system: [], processes: [])
+            }, completion: completion
+        ) { reply, offset in
+            guard case .window(let data) = reply else { return nil }
+            return data.shifted(by: -offset, domain: domain)
+        }
+    }
+
+    func searchExplorerProcesses(
+        domain: ClosedRange<Date>, query: String,
+        completion: @escaping (Result<[ExplorerProcess], Error>) -> Void
+    ) {
+        load(
+            {
+                .search(
+                    from: domain.lowerBound.addingTimeInterval($0),
+                    to: domain.upperBound.addingTimeInterval($0), query: String(query.prefix(200)))
+            }, empty: { [] }, completion: completion
+        ) { reply, offset in
+            guard case .search(let rows) = reply else { return nil }
+            return rows.map { $0.shifted(by: -offset) }
+        }
+    }
+
+    func loadExplorerProcessesAt(
+        _ date: Date, completion: @escaping (Result<[ExplorerProcessObservation], Error>) -> Void
+    ) {
+        load(
+            { .processes(at: date.addingTimeInterval($0)) }, empty: { [] }, completion: completion
+        ) { reply, offset in
+            guard case .processes(let rows) = reply else { return nil }
+            return rows.map { row in
+                var row = row
+                row.process = row.process.shifted(by: -offset)
+                row.point.date.addTimeInterval(-offset)
+                return row
+            }
+        }
+    }
+
+    func loadExplorerMachineRecordAt(
+        _ date: Date, completion: @escaping (Result<ExplorerMachineRecord?, Error>) -> Void
+    ) {
+        load(
+            { .machineRow(at: date.addingTimeInterval($0)) }, empty: { nil },
+            completion: completion
+        ) { reply, offset -> ExplorerMachineRecord?? in
+            guard case .machineRow(var record) = reply else { return nil }
+            record?.date.addTimeInterval(-offset)
+            return .some(record)
+        }
+    }
+}
+
+extension ExplorerWindowData {
+    func shifted(by seconds: TimeInterval, domain: ClosedRange<Date>) -> ExplorerWindowData {
+        var copy = self
+        copy.domain = domain
+        if seconds != 0 {
+            for index in copy.system.indices { copy.system[index].date.addTimeInterval(seconds) }
+        }
+        for index in copy.processes.indices {
+            copy.processes[index].process = copy.processes[index].process.shifted(by: seconds)
+            guard seconds != 0 else { continue }
+            for point in copy.processes[index].points.indices {
+                copy.processes[index].points[point].date.addTimeInterval(seconds)
+            }
+        }
+        return copy
+    }
+}
+
+extension ExplorerProcess {
+    func shifted(by seconds: TimeInterval) -> ExplorerProcess {
+        var copy = self
+        copy.name = RemoteText.line(name, limit: 200)
+        copy.executablePath = executablePath.map { RemoteText.line($0, limit: 1100) }
+        copy.firstSeen.addTimeInterval(seconds)
+        copy.lastSeen.addTimeInterval(seconds)
+        return copy
+    }
+}
+
+extension MacPerfMonitorCore.Alert {
+    func shifted(by seconds: TimeInterval) -> Self {
+        guard seconds != 0 else { return self }
+        var copy = self
+        copy.date.addTimeInterval(seconds)
+        copy.evidence?.start.addTimeInterval(seconds)
+        copy.evidence?.end.addTimeInterval(seconds)
+        copy.previousNotification?.start.addTimeInterval(seconds)
+        copy.previousNotification?.end.addTimeInterval(seconds)
+        return copy
+    }
+}
+
+/// What went wrong, in words that say what to do about it.
+enum RemoteWording {
+    struct Problem: LocalizedError {
+        let errorDescription: String?
+        init(_ error: Error) { errorDescription = RemoteWording.describe(error) }
+    }
+
+    static func describe(_ error: Error) -> String {
+        switch error {
+        case let error as PairingCode.ParseError:
+            switch error {
+            case .notACode: return t("That is not a pairing code. A code starts with MPM1.")
+            case .newerVersion:
+                return t("That code comes from a newer version. Update the app on this Mac.")
+            case .damaged: return t("Part of the code is missing or wrong. Copy it again.")
+            }
+        case let error as RemoteConnectionError:
+            switch error {
+            case .refused:
+                return t(
+                    "The Mac turned this one away. Check there that this Mac's address is allowed and that it is still a paired viewer."
+                )
+            case .codeExpired:
+                return t(
+                    "The code was not accepted. It may be used or out of date. Make a new one.")
+            case .localNetworkDenied:
+                return t(
+                    "macOS is blocking local network access. Allow it in System Settings > Privacy & Security > Local Network."
+                )
+            case .unreachable:
+                return t(
+                    "The Mac did not answer. Check that it is awake, on this network, and sharing.")
+            case .timedOut: return t("The Mac took too long to answer.")
+            case .disconnected: return t("The connection to the Mac ended.")
+            }
+        case let error as RemoteFailure:
+            switch error {
+            case .tooMuchData:
+                return t(
+                    "That is too much data to send. Choose a shorter period or fewer processes.")
+            case .tooSlow: return t("The Mac took too long to answer.")
+            case .unsupported, .badRequest:
+                return t("The two Macs have different app versions. Update the older one.")
+            case .notPaired:
+                return t(
+                    "The Mac turned this one away. Check there that this Mac's address is allowed and that it is still a paired viewer."
+                )
+            default: return t("The Mac could not answer that request.")
+            }
+        default: return error.localizedDescription
+        }
+    }
+}

@@ -54,7 +54,7 @@ public enum ExplorerProcessMetric: String, CaseIterable, Sendable {
     }
 }
 
-public struct ExplorerProcess: Identifiable, Sendable, Equatable {
+public struct ExplorerProcess: Identifiable, Sendable, Equatable, Codable {
     public var id: ProcessIdentity
     public var name: String
     public var executablePath: String?
@@ -103,6 +103,20 @@ public struct ExplorerProcessPoint: Sendable, Equatable {
     public var minima: [ExplorerProcessMetric: Double]
     public var maxima: [ExplorerProcessMetric: Double]
     public var startsNewRun: Bool
+
+    init(
+        date: Date, duration: TimeInterval, weight: Double,
+        values: [ExplorerProcessMetric: Double], minima: [ExplorerProcessMetric: Double],
+        maxima: [ExplorerProcessMetric: Double], startsNewRun: Bool
+    ) {
+        self.date = date
+        self.duration = duration
+        self.weight = weight
+        self.values = values
+        self.minima = minima
+        self.maxima = maxima
+        self.startsNewRun = startsNewRun
+    }
 
     public init(sample: ProcessSample) {
         date = sample.timestamp
@@ -163,7 +177,7 @@ public struct ExplorerProcessPoint: Sendable, Equatable {
     }
 }
 
-public struct ExplorerProcessHistory: Sendable {
+public struct ExplorerProcessHistory: Sendable, Codable {
     public var process: ExplorerProcess
     public var points: [ExplorerProcessPoint]
 
@@ -173,7 +187,7 @@ public struct ExplorerProcessHistory: Sendable {
     }
 }
 
-public struct ExplorerProcessObservation: Identifiable, Sendable {
+public struct ExplorerProcessObservation: Identifiable, Sendable, Codable {
     public var process: ExplorerProcess
     public var point: ExplorerProcessPoint
     public var id: ProcessIdentity { process.id }
@@ -184,19 +198,19 @@ public struct ExplorerProcessObservation: Identifiable, Sendable {
     }
 }
 
-public struct ExplorerStoredField: Identifiable, Sendable, Equatable {
+public struct ExplorerStoredField: Identifiable, Sendable, Equatable, Codable {
     public var name: String
     public var value: String?
     public var id: String { name }
 }
 
-public struct ExplorerMachineRecord: Sendable {
+public struct ExplorerMachineRecord: Sendable, Codable {
     public var date: Date
     public var source: String
     public var fields: [ExplorerStoredField]
 }
 
-public struct ExplorerWindowData: Sendable {
+public struct ExplorerWindowData: Sendable, Codable {
     public var domain: ClosedRange<Date>
     public var granularity: HistoryWindow.Granularity
     public var system: [SystemHistoryPoint]

@@ -10,6 +10,8 @@ import SwiftUI
 /// `AppState.pendingTraceURL`) so a double-clicked file lands here.
 struct AnalyticsView: View {
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var monitor: MonitorSelection
+    @EnvironmentObject private var remote: RemoteMonitoring
 
     let explorer: DataExplorerModel
     @Binding var imported: ImportedTrace?
@@ -33,7 +35,10 @@ struct AnalyticsView: View {
                 }
             } else {
                 DataExplorerView(
-                    explorer: explorer, onImport: { imported = $0 }, onLegacy: { legacy = true })
+                    explorer: explorer, onImport: { imported = $0 }, onLegacy: { legacy = true }
+                )
+                // Each Mac has its own picked processes.
+                .environmentObject(remote.selectedMac?.selection ?? monitor)
             }
         }
         .onAppear { consumePendingTrace() }

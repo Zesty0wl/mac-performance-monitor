@@ -9,6 +9,25 @@ struct ExplorerLane: Identifiable {
     var id: String { definition.id }
 }
 
+/// One Mac in a comparison. `id` is stable for as long as the Mac is paired.
+struct ComparedMac: Identifiable {
+    let id: String
+    let name: String
+    let chip: String
+    let source: any ExplorerSource
+}
+
+/// What one Mac did over the visible window, for the balance list.
+struct ComparedShare: Identifiable, Equatable {
+    let id: String
+    var name: String
+    var chip: String
+    var average: Double?
+    /// Average GPU power, shown beside GPU use: the same share of a larger
+    /// GPU is more work.
+    var gpuWatts: Double?
+}
+
 struct ExplorerReading {
     var value: Double?
     var minimum: Double?
@@ -37,6 +56,13 @@ final class DataExplorerModel: ObservableObject {
     @Published private(set) var loadedAt: Date?
     @Published private(set) var sourceTier: HistoryWindow.Granularity = .raw
     @Published private(set) var alertEvidence: [MacPerfMonitorCore.Alert] = []
+    /// The Macs being compared. Empty when Explorer shows one Mac.
+    @Published private(set) var compared: [ComparedMac] = []
+    /// Which series of a chart with several is compared, by lane.
+    @Published private(set) var comparedSeries: [String: Int] = [:]
+    @Published private(set) var shares: [String: [ComparedShare]] = [:]
+    /// Macs whose last request failed, with the reason.
+    @Published private(set) var comparisonProblems: [String: String] = [:]
     @Published var sourceQuery = ""
     @Published var processQuery = ""
     @Published var selectedLaneID = "cpu"
@@ -67,6 +93,10 @@ final class DataExplorerModel: ObservableObject {
     private var needsChartReplacement = false
     private var publishedFullScale: Set<String> = []
     private var tailInFlight = false
+    private var comparedSystems: [String: [SystemHistoryPoint]] = [:]
+    private var comparedInFlight: Set<String> = []
+    private var comparedColors: [String: Int] = [:]
+    private var enabledBeforeComparing: Set<String>?
     private let preferences: UserDefaults?
 
     init(now: Date = Date(), preferences: UserDefaults? = nil) {
@@ -90,7 +120,15 @@ final class DataExplorerModel: ObservableObject {
     private var processRecordingInterval: TimeInterval {
         source?.processRecordingInterval ?? SamplerModel.configuredStandardResInterval()
     }
-    var definitions: [ExplorerLaneDefinition] { ExplorerMetrics.all }
+    var isComparing: Bool { !compared.isEmpty }
+    /// A process belongs to one Mac, so only machine charts can be compared.
+    var definitions: [ExplorerLaneDefinition] {
+        isComparing ? ExplorerMetrics.all.filter { !$0.isProcess } : ExplorerMetrics.all
+    }
+    /// Every machine row on screen, whichever Mac it came from.
+    private var visibleRows: [SystemHistoryPoint] {
+        isComparing ? comparedSystems.values.flatMap { $0 } : system
+    }
 
     func start(source: (any ExplorerSource)?, identities: [ProcessIdentity]) {
         self.source = source
@@ -100,6 +138,191 @@ final class DataExplorerModel: ObservableObject {
         refresh()
         search()
         if cursor.pinned, let date = cursor.date { inspect(date) }
+    }
+
+    /// Points Explorer at another Mac. Nothing read from the previous one is
+    /// kept, so one Mac's readings can never appear under another's name.
+    func switchSource(to source: (any ExplorerSource)?, identities: [ProcessIdentity]) {
+        self.source = source
+        resetReadings()
+        setSelection(identities, reload: false)
+        if followsLive { moveLiveEdge(Date()) }
+        rebuild(replacing: true)
+        refresh()
+        search()
+    }
+
+    func isReading(from other: (any ExplorerSource)?) -> Bool {
+        source.map(ObjectIdentifier.init) == other.map(ObjectIdentifier.init)
+    }
+
+    private func resetReadings() {
+        generation += 1
+        searchGeneration += 1
+        system = []
+        histories = []
+        searchResults = []
+        selectedProcesses = []
+        identities = []
+        colors = [:]
+        alertEvidence = []
+        error = nil
+        loadedAt = nil
+        tailInFlight = false
+        cursor.clear()
+        clearObservation()
+    }
+
+    // MARK: Comparing Macs
+
+    /// Shows one line for each Mac, or returns to one Mac when the list is
+    /// empty. A Mac keeps its colour while it stays in the comparison.
+    func compare(_ macs: [ComparedMac]) {
+        let macs = Array(macs.prefix(RemoteMonitoring.comparisonLimit))
+        guard !macs.isEmpty else {
+            guard isComparing else { return }
+            compared = []
+            comparedSystems = [:]
+            shares = [:]
+            comparisonProblems = [:]
+            comparedInFlight = []
+            enabled = enabledBeforeComparing ?? enabled
+            enabledBeforeComparing = nil
+            focusedLaneID = nil
+            return
+        }
+        if !isComparing {
+            resetReadings()
+            enabledBeforeComparing = enabled
+            let machine = Set(ExplorerMetrics.all.filter { !$0.isProcess }.map(\.id))
+            enabled = enabled.intersection(machine).union(["cpu", "gpu", "power"])
+            selectedLaneID = "gpu"
+            focusedLaneID = nil
+            showsInspector = true
+        }
+        compared = macs
+        let ids = Set(macs.map(\.id))
+        comparedColors = comparedColors.filter { ids.contains($0.key) }
+        for mac in macs where comparedColors[mac.id] == nil {
+            let used = Set(comparedColors.values)
+            comparedColors[mac.id] =
+                ExplorerMetrics.palette.indices.first { !used.contains($0) } ?? 0
+        }
+        comparedSystems = comparedSystems.filter { ids.contains($0.key) }
+        comparisonProblems = comparisonProblems.filter { ids.contains($0.key) }
+        if followsLive { moveLiveEdge(Date()) }
+        refresh()
+    }
+
+    func color(forMac id: String) -> Color {
+        ExplorerMetrics.palette[comparedColors[id] ?? 0]
+    }
+
+    func compareSeries(_ index: Int, in laneID: String) {
+        comparedSeries[laneID] = index
+        rebuild(replacing: true)
+    }
+
+    private func refreshComparison() {
+        generation += 1
+        let request = generation
+        let requestedDomain = domain
+        loading = true
+        error = nil
+        comparedInFlight = []
+        var waiting = compared.count
+        for mac in compared {
+            mac.source.loadExplorerWindow(domain: requestedDomain, identities: []) {
+                [weak self] result in
+                guard let self, self.active, request == self.generation else { return }
+                waiting -= 1
+                switch result {
+                case .success(let data):
+                    self.comparedSystems[mac.id] = data.system
+                    self.comparisonProblems[mac.id] = nil
+                    if self.followsLive { self.appendLive(from: mac) }
+                case .failure(let error):
+                    self.comparedSystems[mac.id] = []
+                    self.comparisonProblems[mac.id] = error.localizedDescription
+                }
+                self.loadedAt = Date()
+                self.lastRefresh = Date()
+                // One slow or missing Mac must not hold up the others.
+                self.loading = waiting > 0 && self.comparedSystems.values.allSatisfy(\.isEmpty)
+                self.rebuild(replacing: true)
+            }
+        }
+    }
+
+    private func appendComparedTails() {
+        for mac in compared {
+            guard mac.source.hasHistory, mac.source.isRecordingHistory else {
+                appendLive(from: mac)
+                continue
+            }
+            guard comparedInFlight.insert(mac.id).inserted else { continue }
+            let request = generation
+            let last = comparedSystems[mac.id]?.last?.date ?? domain.lowerBound
+            let start = max(domain.lowerBound, last.addingTimeInterval(-120))
+            mac.source.loadExplorerWindow(domain: start...domain.upperBound, identities: []) {
+                [weak self] result in
+                guard let self, request == self.generation else { return }
+                self.comparedInFlight.remove(mac.id)
+                guard self.active, self.followsLive else { return }
+                switch result {
+                case .success(let data):
+                    var rows = self.comparedSystems[mac.id] ?? []
+                    for row in data.system where row.date > (rows.last?.date ?? .distantPast) {
+                        rows.append(row)
+                    }
+                    self.comparedSystems[mac.id] = rows
+                    self.comparisonProblems[mac.id] = nil
+                    self.loadedAt = Date()
+                case .failure(let error):
+                    self.comparisonProblems[mac.id] = error.localizedDescription
+                }
+                self.rebuild(replacing: false)
+            }
+        }
+        for id in comparedSystems.keys {
+            comparedSystems[id]?.removeAll {
+                $0.date.addingTimeInterval($0.bucketDuration) < domain.lowerBound
+            }
+        }
+        rebuild(replacing: false)
+    }
+
+    private func appendLive(from mac: ComparedMac) {
+        guard !(mac.source.hasHistory && mac.source.isRecordingHistory),
+            let sample = mac.source.liveSystem,
+            sample.timestamp > (comparedSystems[mac.id]?.last?.date ?? .distantPast)
+        else { return }
+        comparedSystems[mac.id, default: []].append(SystemHistoryPoint(sample: sample))
+    }
+
+    /// The average over the visible window, weighted by the time each reading
+    /// stands for, so a Mac that records more often does not count for more.
+    nonisolated static func average(
+        _ rows: [SystemHistoryPoint], in domain: ClosedRange<Date>, gap: TimeInterval,
+        value: (SystemHistoryPoint) -> Double?
+    ) -> Double? {
+        var total = 0.0
+        var weight = 0.0
+        for (index, row) in rows.enumerated() {
+            guard let reading = value(row), reading.isFinite else { continue }
+            let until =
+                row.bucketDuration > 0
+                ? row.date.addingTimeInterval(row.bucketDuration)
+                : min(
+                    index + 1 < rows.count ? rows[index + 1].date : domain.upperBound,
+                    row.date.addingTimeInterval(gap))
+            let span = min(until, domain.upperBound)
+                .timeIntervalSince(max(row.date, domain.lowerBound))
+            guard span > 0 else { continue }
+            total += reading * span
+            weight += span
+        }
+        return weight > 0 ? total / weight : nil
     }
 
     func investigate(_ request: AlertInvestigation) {
@@ -231,7 +454,7 @@ final class DataExplorerModel: ObservableObject {
             ? (cursor.date ?? domain.lowerBound.addingTimeInterval(span / 2))
             : domain.lowerBound.addingTimeInterval(span * fraction)
         let resolution = max(
-            system.map(\.bucketDuration).max() ?? 0,
+            visibleRows.map(\.bucketDuration).max() ?? 0,
             histories.flatMap(\.points).map(\.duration).max() ?? 0)
         let duration = min(90 * 86_400, max(20, resolution, span * factor))
         let end = min(Date(), anchor.addingTimeInterval(duration * (1 - fraction)))
@@ -253,7 +476,7 @@ final class DataExplorerModel: ObservableObject {
                     span: duration, minimum: resolution)
                 lane.feed.publish(model, replacingHistory: true)
             }
-            guard active, source != nil else { return }
+            guard active, source != nil || isComparing else { return }
             loading = true
             let request = generation
             let task = DispatchWorkItem { [weak self] in
@@ -289,7 +512,7 @@ final class DataExplorerModel: ObservableObject {
         machineRecord = nil
         observationGeneration += 1
         let request = observationGeneration
-        guard let source else { return }
+        guard !isComparing, let source else { return }
         if !usesRecordedHistory, let snapshot = source.latest,
             snapshot.system.timestamp <= date,
             date.timeIntervalSince(snapshot.system.timestamp)
@@ -333,10 +556,11 @@ final class DataExplorerModel: ObservableObject {
     }
 
     func stepCursor(_ direction: Double) {
+        let rows = visibleRows
         let step = max(
-            1, system.map(\.bucketDuration).max() ?? 0, machineRecordingInterval)
+            1, rows.map(\.bucketDuration).max() ?? 0, machineRecordingInterval)
         let current = cursor.date ?? domain.upperBound
-        let dates = system.map(\.date) + histories.flatMap { $0.points.map(\.date) }
+        let dates = rows.map(\.date) + histories.flatMap { $0.points.map(\.date) }
         let next =
             direction > 0
             ? dates.filter { $0 > current }.min() : dates.filter { $0 < current }.max()
@@ -347,6 +571,7 @@ final class DataExplorerModel: ObservableObject {
     func refresh() {
         scrollZoomTask?.cancel()
         scrollZoomTask = nil
+        if active, isComparing { return refreshComparison() }
         guard active, let source else { return }
         generation += 1
         let request = generation
@@ -396,7 +621,9 @@ final class DataExplorerModel: ObservableObject {
         searchGeneration += 1
         let request = searchGeneration
         let task = DispatchWorkItem { [weak self] in
-            guard let self, self.active, let source = self.source else { return }
+            guard let self, self.active, !self.isComparing, let source = self.source else {
+                return
+            }
             source.searchExplorerProcesses(domain: self.domain, query: self.processQuery) {
                 [weak self] result in
                 guard let self, self.active, request == self.searchGeneration else { return }
@@ -427,7 +654,9 @@ final class DataExplorerModel: ObservableObject {
         guard active, followsLive, Date().timeIntervalSince(lastTick) >= 2 else { return }
         lastTick = Date()
         moveLiveEdge(Date())
-        if usesRecordedHistory {
+        if isComparing {
+            appendComparedTails()
+        } else if usesRecordedHistory {
             appendRecordedTail()
         } else {
             appendLive()
@@ -577,6 +806,20 @@ final class DataExplorerModel: ObservableObject {
         let fullScale = fullScaleLaneIDs
         let highResolution = machineRecordingInterval
         let standardResolution = processRecordingInterval
+        let comparison = compared.map { mac in
+            Comparison(
+                id: mac.id, name: mac.name, chip: mac.chip, color: color(forMac: mac.id),
+                rows: comparedSystems[mac.id] ?? [],
+                interval: mac.source.isRecordingHistory ? mac.source.machineRecordingInterval : 5)
+        }
+        let comparedSeries = comparedSeries
+        if comparison.isEmpty {
+            if !shares.isEmpty { shares = [:] }
+        } else {
+            shares = Self.shares(
+                definitions: definitions, comparison: comparison, series: comparedSeries,
+                domain: domain)
+        }
         let publish: @MainActor ([(ExplorerLaneDefinition, TrendModel)]) -> Void = {
             [weak self] models in
             guard let self, request == self.preparationGeneration else { return }
@@ -589,13 +832,15 @@ final class DataExplorerModel: ObservableObject {
                 Self.prepare(
                     definitions: definitions, system: system, histories: histories,
                     identities: identities, colors: colors, domain: domain, fullScale: fullScale,
-                    highResolution: highResolution, standardResolution: standardResolution))
+                    highResolution: highResolution, standardResolution: standardResolution,
+                    comparison: comparison, comparedSeries: comparedSeries))
         } else {
             let work = DispatchWorkItem {
                 let models = Self.prepare(
                     definitions: definitions, system: system, histories: histories,
                     identities: identities, colors: colors, domain: domain, fullScale: fullScale,
-                    highResolution: highResolution, standardResolution: standardResolution)
+                    highResolution: highResolution, standardResolution: standardResolution,
+                    comparison: comparison, comparedSeries: comparedSeries)
                 DispatchQueue.main.async { publish(models) }
             }
             preparation = work
@@ -603,18 +848,66 @@ final class DataExplorerModel: ObservableObject {
         }
     }
 
+    /// One Mac's rows, copied for the preparation queue.
+    private struct Comparison {
+        var id: String
+        var name: String
+        var chip: String
+        var color: Color
+        var rows: [SystemHistoryPoint]
+        var interval: TimeInterval
+    }
+
+    nonisolated private static func field(
+        of fields: [ExplorerSystemField], lane: String, series: [String: Int]
+    ) -> ExplorerSystemField? {
+        fields.indices.contains(series[lane] ?? 0) ? fields[series[lane] ?? 0] : fields.first
+    }
+
+    nonisolated private static func shares(
+        definitions: [ExplorerLaneDefinition], comparison: [Comparison], series: [String: Int],
+        domain: ClosedRange<Date>
+    ) -> [String: [ComparedShare]] {
+        var result: [String: [ComparedShare]] = [:]
+        for definition in definitions {
+            guard case .system(let fields) = definition.source,
+                let field = field(of: fields, lane: definition.id, series: series)
+            else { continue }
+            // A state is not a quantity, so it has no average.
+            if case .thermalState = definition.unit { continue }
+            var convert: (Double) -> Double = { $0 }
+            if case .celsius = definition.unit { convert = TemperatureFormat.converter() }
+            result[definition.id] = comparison.map { mac in
+                let gap = ChartGap.threshold(expectedSpacing: max(5, mac.interval))
+                return ComparedShare(
+                    id: mac.id, name: mac.name, chip: mac.chip,
+                    average: average(mac.rows, in: domain, gap: gap, value: field.value)
+                        .map(convert),
+                    gpuWatts: definition.id == "gpu"
+                        ? average(mac.rows, in: domain, gap: gap, value: { $0.gpuPowerWatts })
+                        : nil)
+            }
+        }
+        return result
+    }
+
     nonisolated private static func prepare(
         definitions: [ExplorerLaneDefinition], system: [SystemHistoryPoint],
         histories: [ExplorerProcessHistory],
         identities: [ProcessIdentity], colors: [ProcessIdentity: Color], domain: ClosedRange<Date>,
-        fullScale: Set<String>, highResolution: Double, standardResolution: Double
+        fullScale: Set<String>, highResolution: Double, standardResolution: Double,
+        comparison: [Comparison] = [], comparedSeries: [String: Int] = [:]
     ) -> [(ExplorerLaneDefinition, TrendModel)] {
         let sourceWidth = max(
             system.map(\.bucketDuration).max() ?? 0,
+            comparison.flatMap(\.rows).map(\.bucketDuration).max() ?? 0,
             histories.flatMap(\.points).map(\.duration).max() ?? 0)
         let interval = ChartStatistics.interval(
             span: domain.upperBound.timeIntervalSince(domain.lowerBound), minimum: sourceWidth)
-        let gap = ChartGap.threshold(expectedSpacing: max(5, highResolution))
+        // One threshold for the chart, so the Mac that records least often is
+        // not drawn as all gaps.
+        let gap = ChartGap.threshold(
+            expectedSpacing: max(5, comparison.map(\.interval).max() ?? highResolution))
         var result: [(ExplorerLaneDefinition, TrendModel)] = []
         for definition in definitions {
             var model = TrendModel()
@@ -638,6 +931,16 @@ final class DataExplorerModel: ObservableObject {
             case .system(let fields):
                 var convert: ((Double) -> Double)?
                 if case .celsius = definition.unit { convert = TemperatureFormat.converter() }
+                if !comparison.isEmpty {
+                    let index = comparedSeries[definition.id] ?? 0
+                    let field = fields[fields.indices.contains(index) ? index : 0]
+                    model.series = comparison.map { mac in
+                        TrendSurfaceSeries(
+                            column: field.column(mac.rows, convert: convert), color: mac.color,
+                            name: mac.name)
+                    }
+                    break
+                }
                 model.series = fields.map { field in
                     TrendSurfaceSeries(
                         column: field.column(system, convert: convert), color: field.color,
