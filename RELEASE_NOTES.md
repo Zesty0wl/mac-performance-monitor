@@ -1,8 +1,9 @@
-# Mac Performance Monitor: next release (draft)
+# Mac Performance Monitor 2.10.0
 
-Version, build, date and installer link to be added at release. For Apple
-silicon Macs running macOS 15 or later. This update includes changes since
-2.9.0, build 317.
+Build 318, 27 December 2026. For Apple silicon Macs running macOS 15 or later.
+This update includes changes since 2.9.0, build 317.
+
+[Download the installer](https://github.com/Zesty0wl/mac-performance-monitor/releases/download/v2.10.0.318/MacPerformanceMonitor.pkg)
 
 ## See Your Other Macs in Explorer
 
@@ -18,7 +19,7 @@ pairing code into Explorer. A Mac without a screen can be set up over SSH with
 Sharing is off until you turn it on. It is read-only, encrypted, works on your
 local network only, and answers only paired Macs at addresses you allow. History
 stays on the Mac that recorded it.
-[Remote monitoring guide](docs/remote-monitoring.md)
+[Remote monitoring guide](https://github.com/Zesty0wl/mac-performance-monitor/blob/v2.10.0.318/docs/remote-monitoring.md)
 
 ## A Dashboard for the Whole Mac
 
@@ -63,4 +64,4 @@ and the main actions have keyboard shortcuts.
 - `Scripts/run.sh --bundle-id` gives your own build its own identity and helper,
   beside an installed release.
 
-See the [changelog](CHANGELOG.md) for details.
+See the [changelog](https://github.com/Zesty0wl/mac-performance-monitor/blob/v2.10.0.318/CHANGELOG.md#2100---2026-12-27) for details.

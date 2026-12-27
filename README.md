@@ -57,6 +57,11 @@ See the [release notes](RELEASE_NOTES.md) for requirements and the
 
 ## Recent Releases
 
+- **2.10:** Explorer can show and compare other Macs on your local network. The
+  Dashboard covers the whole Mac, says what is wrong when something is, and
+  lists the apps using it. The Hardware page puts problems first and covers
+  serial numbers. [Details](CHANGELOG.md#2100---2026-12-27)
+
 - **2.7:** the GPU tab's Device panel shows the GPU's clock and what limits
   it, its work mix, memory limit and health. Update checks no longer open a
   window or take focus. [Details](CHANGELOG.md#270---2026-11-08)

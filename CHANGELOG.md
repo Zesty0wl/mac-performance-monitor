@@ -6,6 +6,8 @@ Notable changes to Mac Performance Monitor. This project follows
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-27
+
 ### Added
 
 - **Explorer can show other Macs on your network.** Pair a Mac in Settings >
@@ -1743,7 +1745,8 @@ processes behind them.
 - A clean split between a headless, unit-tested data layer and the SwiftUI app. CI
   builds, tests, and lints on every push and pull request.
 
-[Unreleased]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.9.0.317...HEAD
+[Unreleased]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.10.0.318...HEAD
+[2.10.0]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.9.0.317...v2.10.0.318
 [2.9.0]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.8.1.316...v2.9.0.317
 [2.8.1]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.8.0.315...v2.8.1.316
 [2.8.0]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.7.0.312...v2.8.0.315
