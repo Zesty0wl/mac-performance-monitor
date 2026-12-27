@@ -570,11 +570,13 @@ struct DataExplorerView: View {
 
     private var chartWorkspace: some View {
         GeometryReader { geometry in
+            let reserved =
+                (explorer.error == nil ? 0 : Self.errorBannerHeight)
+                + (needsProcesses ? Self.processPromptHeight : 0)
             let layout = ExplorerLaneLayout(
                 count: visibleLanes.count, size: geometry.size, layout: chartLayout,
-                focused: explorer.focusedLaneID != nil,
-                reserved: (explorer.error == nil ? 0 : Self.errorBannerHeight)
-                    + (needsProcesses ? Self.processPromptHeight : 0))
+                focused: explorer.focusedLaneID != nil, reserved: reserved)
+            let rows = (visibleLanes.count + layout.columns - 1) / layout.columns
             ScrollViewReader { scroller in
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -598,6 +600,12 @@ struct DataExplorerView: View {
                             .frame(minHeight: 280)
                         }
                     }
+                    // Exact, because the stack only estimates it. The charts fill the
+                    // view, so an estimate a little too tall shows the scroll bar, which
+                    // corrects the estimate, which hides the bar again, without end.
+                    .frame(
+                        height: rows == 0 ? nil : CGFloat(rows) * layout.laneHeight + reserved,
+                        alignment: .top)
                 }
                 // The chart the inspector describes is never out of sight.
                 .onChange(
@@ -631,9 +639,12 @@ struct DataExplorerView: View {
         if let error = explorer.error {
             HStack {
                 Label(error, systemImage: "exclamationmark.triangle").font(.callout)
+                    .lineLimit(1).help(error)
                 Spacer()
                 Button("Retry") { explorer.refresh() }
-            }.foregroundStyle(.orange).padding(16)
+            }
+            .foregroundStyle(.orange).padding(.horizontal, 16)
+            .frame(height: Self.errorBannerHeight)
         }
     }
 

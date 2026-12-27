@@ -844,6 +844,67 @@ final class DataExplorerTests: XCTestCase {
         }
     }
 
+    /// With scroll bars that are always visible, the chart area once showed and
+    /// hid its bar without end at some window sizes, and the app stopped
+    /// answering.
+    func testTheChartAreaSettlesWithAScrollBarThatIsAlwaysVisible() async throws {
+        _ = NSApplication.shared
+        let defaults = UserDefaults.standard
+        let saved = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        defaults.setVolatileDomain(
+            saved.merging(["AppleShowScrollBars": "Always"]) { $1 },
+            forName: UserDefaults.argumentDomain)
+        defer { defaults.setVolatileDomain(saved, forName: UserDefaults.argumentDomain) }
+        let data = fixture()
+        let source = FakeExplorerSource(window: data, machineInterval: 5)
+        let model = DataExplorerModel()
+        // No process is chosen, so the strip offering to choose one shows.
+        let host = NSHostingView(
+            rootView: DataExplorerView(explorer: model, onImport: { _ in })
+                .environmentObject(MonitorSelection()).environmentObject(AppState())
+                .environmentObject(
+                    RemoteMonitoring(model: SamplerModel(persistenceEnabled: false))
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity))
+        host.sizingOptions = []
+        let window = NSWindow(
+            contentRect: CGRect(x: -20000, y: 0, width: 1722, height: 740),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(200))
+        model.start(source: source, identities: [])
+        for _ in 0..<10 {
+            source.reply()
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertGreaterThan(model.lanes.count, 4)
+        var changes = 0
+        let token = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: nil, queue: nil
+        ) { note in
+            MainActor.assumeIsolated {
+                guard let view = note.object as? NSView, view.window === window,
+                    view.enclosingScrollView?.documentView === view
+                else { return }
+                changes += 1
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        for (width, height) in [
+            (1722.0, 785.0), (1722, 805), (1722, 825), (1722, 845), (1280, 748), (1000, 700),
+        ] {
+            window.setContentSize(NSSize(width: width, height: height))
+            try await Task.sleep(for: .milliseconds(400))
+            changes = 0
+            try await Task.sleep(for: .milliseconds(250))
+            XCTAssertLessThan(changes, 5, "never settles at \(width) by \(height)")
+        }
+        model.stop()
+    }
+
     private func fixture() -> ExplorerWindowData {
         let end = Date(timeIntervalSince1970: 1_788_950_400)
         let start = end.addingTimeInterval(-3600)

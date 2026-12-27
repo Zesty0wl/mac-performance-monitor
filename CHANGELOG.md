@@ -6,6 +6,15 @@ Notable changes to Mac Performance Monitor. This project follows
 
 ## [Unreleased]
 
+## [2.10.1] - 2026-12-27
+
+### Fixed
+
+- **Explorer no longer freezes at some window sizes.** With scroll bars that are
+  always visible, as with a mouse, and no processes chosen, the chart area
+  could show and hide its scroll bar without end, and the app stopped
+  answering.
+
 ## [2.10.0] - 2026-12-27
 
 ### Added
@@ -1745,7 +1754,8 @@ processes behind them.
 - A clean split between a headless, unit-tested data layer and the SwiftUI app. CI
   builds, tests, and lints on every push and pull request.
 
-[Unreleased]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.10.0.318...HEAD
+[Unreleased]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.10.1.319...HEAD
+[2.10.1]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.10.0.318...v2.10.1.319
 [2.10.0]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.9.0.317...v2.10.0.318
 [2.9.0]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.8.1.316...v2.9.0.317
 [2.8.1]: https://github.com/Zesty0wl/mac-performance-monitor/compare/v2.8.0.315...v2.8.1.316

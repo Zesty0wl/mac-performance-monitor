@@ -1,11 +1,19 @@
-# Mac Performance Monitor 2.10.0
+# Mac Performance Monitor 2.10.1
 
-Build 318, 27 December 2026. For Apple silicon Macs running macOS 15 or later.
-This update includes changes since 2.9.0, build 317.
+Build 319, 27 December 2026. For Apple silicon Macs running macOS 15 or later.
+This update fixes a freeze in 2.10.0, build 318.
 
-[Download the signed installer](https://github.com/Zesty0wl/mac-performance-monitor/releases/download/v2.10.0.318/MacPerformanceMonitor.pkg).
+[Download the signed installer](https://github.com/Zesty0wl/mac-performance-monitor/releases/download/v2.10.1.319/MacPerformanceMonitor.pkg).
 Existing installs can use **Check for Updates** through Sparkle. Homebrew uses
 the same installer; its cask update may arrive after this release.
+
+## Fixed in 2.10.1
+
+Explorer could stop responding at some window sizes, with or without a paired
+Mac. It needed scroll bars that are always visible, which macOS uses by default
+when a mouse is connected.
+
+The rest of these notes describe 2.10, for anyone updating from 2.9 or earlier.
 
 ## See Your Other Macs in Explorer
 
@@ -21,7 +29,7 @@ pairing code into Explorer. A Mac without a screen can be set up over SSH with
 Sharing is off until you turn it on. It is read-only, encrypted, works on your
 local network only, and answers only paired Macs at addresses you allow. History
 stays on the Mac that recorded it.
-[Remote monitoring guide](https://github.com/Zesty0wl/mac-performance-monitor/blob/v2.10.0.318/docs/remote-monitoring.md)
+[Remote monitoring guide](https://github.com/Zesty0wl/mac-performance-monitor/blob/v2.10.1.319/docs/remote-monitoring.md)
 
 ## A Dashboard for the Whole Mac
 
@@ -66,4 +74,4 @@ and the main actions have keyboard shortcuts.
 - `Scripts/run.sh --bundle-id` gives your own build its own identity and helper,
   beside an installed release.
 
-See the [changelog](https://github.com/Zesty0wl/mac-performance-monitor/blob/v2.10.0.318/CHANGELOG.md#2100---2026-12-27) for details.
+See the [changelog](https://github.com/Zesty0wl/mac-performance-monitor/blob/v2.10.1.319/CHANGELOG.md#2101---2026-12-27) for details.
