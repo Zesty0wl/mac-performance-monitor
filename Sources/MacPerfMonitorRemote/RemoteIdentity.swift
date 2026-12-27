@@ -105,8 +105,8 @@ public struct RemoteIdentity: Codable, Sendable, Equatable {
     }
 }
 
-#if compiler(<6.2)
-/// macOS has had this function since 10.12, but the SDKs before Xcode 26 do not declare it.
+#if compiler(<6.4)
+/// macOS has had this function since 10.12, but older SDKs do not declare it.
 // swift-format-ignore: AlwaysUseLowerCamelCase
 @_silgen_name("SecIdentityCreate")
 private func SecIdentityCreate(
