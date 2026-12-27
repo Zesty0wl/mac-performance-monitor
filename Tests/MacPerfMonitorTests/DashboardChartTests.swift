@@ -684,4 +684,36 @@ final class DashboardChartTests: XCTestCase {
             NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
         try bytes.write(to: root.appendingPathComponent(name + ".png"))
     }
+
+    /// The drawn rows must still be buttons to the keyboard and VoiceOver.
+    func testAppRowsSpeakTheirNameAndCurrentValue() {
+        let button = DashboardAppRowButton()
+        XCTAssertTrue(button.isHidden)
+        var row = DashboardAppRow(
+            id: .appGroup(coalitionID: 7), name: "Safari", path: nil, count: 12, text: "41.0%",
+            share: 1)
+        button.show(row)
+        XCTAssertFalse(button.isHidden)
+        XCTAssertEqual(button.accessibilityLabel(), "Safari")
+        XCTAssertEqual(button.accessibilityValue() as? String, "41.0%")
+        XCTAssertTrue(button.toolTip?.contains("12") ?? false)
+        row.text = "9.0%"
+        button.show(row)
+        XCTAssertEqual(button.accessibilityValue() as? String, "9.0%")
+        button.show(nil)
+        XCTAssertTrue(button.isHidden)
+    }
+
+    func testAppRowsWaitUntilProcessesHaveBeenRead() {
+        let view = DashboardAppRowsView()
+        view.configure(
+            DashboardAppRows(
+                now: DashboardNow(), metric: .cpu, overRange: false, recorded: nil, open: { _ in }))
+        XCTAssertTrue(view.message.isHidden, "nothing has been read, so nothing can be claimed")
+        view.configure(
+            DashboardAppRows(
+                now: DashboardNow(), metric: .cpu, overRange: true, recorded: [], open: { _ in }))
+        XCTAssertFalse(view.message.isHidden)
+        view.detach()
+    }
 }

@@ -91,8 +91,10 @@ enum AppUseMetric: String, CaseIterable, Identifiable {
 /// process list. They refresh every two seconds at most: a ranking that moves
 /// faster than that cannot be read.
 final class DashboardNow: ObservableObject {
-    /// Nil until processes have been read once.
-    @Published private(set) var apps: [AppUse]?
+    /// Nil until processes have been read once. Not published: only the list
+    /// follows it, and it draws itself.
+    private(set) var apps: [AppUse]?
+    private var appObservers: [UUID: () -> Void] = [:]
     @Published private(set) var health = MacHealth()
 
     private var cpu = SustainedLoad()
@@ -106,6 +108,16 @@ final class DashboardNow: ObservableObject {
     private var refreshed = Date.distantPast
     static let interval: TimeInterval = 1.9
     private static let shareWindow: TimeInterval = 6
+
+    func observeApps(_ handler: @escaping () -> Void) -> UUID {
+        let id = UUID()
+        appObservers[id] = handler
+        return id
+    }
+
+    func stopObservingApps(_ id: UUID) {
+        appObservers.removeValue(forKey: id)
+    }
 
     /// Judges the last minute's recorded rows, so the line has an answer at once.
     func seed(_ points: [SystemHistoryPoint], limits: AlertConfig) {
@@ -146,7 +158,10 @@ final class DashboardNow: ObservableObject {
         self.limits = limits
         let (groups, loose) = AppGrouping.group(processes)
         let all = groups.map(AppUse.init(group:)) + loose.map { AppUse($0) }
-        if !all.isEmpty, all != apps { apps = all }
+        if !all.isEmpty, all != apps {
+            apps = all
+            for observer in appObservers.values { observer() }
+        }
 
         func mean(_ values: [Double]) -> Double {
             values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count)
@@ -239,7 +254,7 @@ struct DashboardHealthLine: View {
 
 /// What is using the Mac: now by app, or over the page's range by process.
 struct DashboardAppsList: View {
-    @ObservedObject var now: DashboardNow
+    let now: DashboardNow
     let range: HistoryWindow
     /// The recorded ranking for the page's range, when it has loaded.
     let recorded: [ProcessConsumer]?
@@ -247,41 +262,8 @@ struct DashboardAppsList: View {
     @Binding var showsRange: Bool
     let open: (ProcessIdentity) -> Void
 
-    static let rows = 7
-    private static let rowHeight: CGFloat = 26
-
-    private struct Row: Identifiable {
-        var id: ProcessIdentity
-        var name: String
-        var path: String?
-        var count: Int
-        var value: Double
-    }
-
     /// GPU use by app is not recorded, so it is always "Now" whatever was picked.
     private var overRange: Bool { showsRange && metric.recorded != nil }
-
-    private var ranked: [Row]? {
-        let rows: [Row]
-        if overRange {
-            guard let recorded else { return nil }
-            rows = recorded.map {
-                Row(
-                    id: $0.identity, name: $0.labeledName,
-                    path: $0.executablePath, count: 1, value: metric.value($0))
-            }
-        } else {
-            guard let apps = now.apps else { return nil }
-            rows = apps.map {
-                Row(
-                    id: $0.id, name: $0.name, path: $0.path, count: $0.count,
-                    value: metric.value($0))
-            }
-        }
-        return Array(
-            rows.filter { $0.value >= metric.floor }
-                .sorted { ($0.value, $1.name) > ($1.value, $0.name) }.prefix(Self.rows))
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -289,7 +271,8 @@ struct DashboardAppsList: View {
                 ForEach(AppUseMetric.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden().controlSize(.small)
-            list
+            DashboardAppRows(
+                now: now, metric: metric, overRange: overRange, recorded: recorded, open: open)
             HStack {
                 Picker(
                     "Period",
@@ -306,69 +289,5 @@ struct DashboardAppsList: View {
                 Spacer(minLength: 0)
             }
         }
-    }
-
-    /// Always the same height, so a changing ranking never moves the page.
-    private var list: some View {
-        VStack(spacing: 0) {
-            if let ranked {
-                let top = max(ranked.first?.value ?? 1, .leastNonzeroMagnitude)
-                ForEach(ranked) { row(_: $0, share: $0.value / top) }
-                if ranked.isEmpty {
-                    Text(
-                        overRange
-                            ? "No recorded processes for this range."
-                            : "Nothing is using this right now."
-                    )
-                    .font(.callout).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } else {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(height: Self.rowHeight * CGFloat(Self.rows))
-    }
-
-    private func row(_ row: Row, share: Double) -> some View {
-        Button {
-            open(row.id)
-        } label: {
-            HStack(spacing: 7) {
-                Image(nsImage: ProcessIconProvider.shared.icon(forPath: row.path))
-                    .resizable().frame(width: 16, height: 16)
-                Text(row.name).lineLimit(1).truncationMode(.middle)
-                if row.count > 1 {
-                    Text(verbatim: "\(row.count)")
-                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                        .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(.quaternary, in: Capsule())
-                }
-                Spacer(minLength: 6)
-                Text(metric.format(row.value))
-                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-            }
-            .font(.callout)
-            .padding(.horizontal, 6)
-            .frame(height: Self.rowHeight)
-            .background(alignment: .leading) {
-                GeometryReader { space in
-                    RoundedRectangle(cornerRadius: 5).fill(Color.accentColor.opacity(0.12))
-                        .frame(width: max(4, space.size.width * share))
-                        .padding(.vertical, 2)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(
-            row.count > 1
-                ? t("%1$@: %2$@, %3$d processes", row.name, metric.format(row.value), row.count)
-                : t("%1$@: %2$@", row.name, metric.format(row.value))
-        )
-        .accessibilityLabel(row.name)
-        .accessibilityValue(metric.format(row.value))
-        .accessibilityHint("Opens it in Processes.")
     }
 }
