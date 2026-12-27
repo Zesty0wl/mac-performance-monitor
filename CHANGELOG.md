@@ -6,6 +6,13 @@ Notable changes to Mac Performance Monitor. This project follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Long app names on the Energy tab can be read in full.** The Energy flow
+  diagram gives names more room as the window widens, and pointing at a name
+  there or under Top energy users shows all of it. Reported by @nobugshere in
+  #202.
+
 ## [2.9.0] - 2026-12-07
 
 ### Added

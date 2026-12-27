@@ -57,6 +57,18 @@ struct EnergyFlowView: View {
     /// At most this many process nodes; more would crowd the right column.
     private static let maxProcesses = 5
 
+    /// The width of a process node (icon, name and share) on a canvas this wide.
+    /// It takes the room to the right of the Mac beyond what the conduits need,
+    /// so long names show in full in a wide window. It depends only on the
+    /// canvas, not on the names, so the conduits stay put as the ranking changes.
+    static func processNodeWidth(canvasWidth: CGFloat) -> CGFloat {
+        let conduitLength: CGFloat = 150
+        let room =
+            canvasWidth / 2 - FlowLayout.macSize.width / 2 - conduitLength
+            - FlowLayout.trailingMargin
+        return min(max(room, 132), 280)
+    }
+
     /// The system-load estimate used before we've ever measured a discharge
     /// (e.g. launched on AC). Once on battery, `rememberedLoadWatts` replaces it.
     private static let defaultLoadWatts: Double = 12
@@ -104,7 +116,8 @@ struct EnergyFlowView: View {
                 if hasBattery { drawBatteryNode(ctx, layout: layout) }
                 if battery.isOnAC || !hasBattery { drawAdapterNode(ctx, layout: layout) }
                 for (index, consumer) in shownProcesses.enumerated() {
-                    drawProcessNode(ctx, consumer: consumer, at: layout.process(index))
+                    drawProcessNode(
+                        ctx, layout: layout, consumer: consumer, at: layout.process(index))
                 }
             } symbols: {
                 Image(systemName: hasBattery ? "laptopcomputer" : "desktopcomputer")
@@ -123,6 +136,16 @@ struct EnergyFlowView: View {
             // rest of the tab. Uses the SAME `links` as the lines above.
             FlowDotsView(links: links, paused: reduceMotion || !appState.mainWindowVisible)
                 .allowsHitTesting(false)
+
+            // The Canvas draws the names, so their tooltips need views of their
+            // own: a long name can still be clipped in a narrow window.
+            ForEach(Array(shownProcesses.enumerated()), id: \.element.id) { index, consumer in
+                Color.clear
+                    .frame(width: layout.processNodeWidth, height: 30)
+                    .contentShape(Rectangle())
+                    .help(consumer.name)
+                    .position(layout.process(index))
+            }
         }
         .background(
             GeometryReader { geo in
@@ -215,15 +238,16 @@ struct EnergyFlowView: View {
     }
 
     private func drawProcessNode(
-        _ ctx: GraphicsContext, consumer: EnergyFlowProcess, at point: CGPoint
+        _ ctx: GraphicsContext, layout: FlowLayout, consumer: EnergyFlowProcess,
+        at point: CGPoint
     ) {
-        let leftX = point.x - FlowLayout.processNodeWidth / 2
+        let leftX = point.x - layout.processNodeWidth / 2
         let iconRect = CGRect(x: leftX, y: point.y - 8, width: 16, height: 16)
         ctx.draw(
             Image(nsImage: ProcessIconProvider.shared.icon(forPath: consumer.executablePath)),
             in: iconRect)
         let textX = leftX + 16 + 7
-        let textWidth = FlowLayout.processNodeWidth - 16 - 7
+        let textWidth = layout.processNodeWidth - 16 - 7
         // Draw the (clipped) name on the upper line and the share below it.
         let name = ctx.resolve(
             Text(consumer.name).font(.caption.weight(.medium)).foregroundColor(.primary))
@@ -274,7 +298,8 @@ private struct FlowLayout {
     let hasBattery: Bool
 
     static let macSize = CGSize(width: 86, height: 64)
-    static let processNodeWidth: CGFloat = 132
+    static let trailingMargin: CGFloat = 8
+    var processNodeWidth: CGFloat { EnergyFlowView.processNodeWidth(canvasWidth: size.width) }
 
     /// Named anchor points the conduits connect, resolved to the node edge that
     /// faces the Mac so links meet the boxes cleanly rather than at their centres.
@@ -284,7 +309,7 @@ private struct FlowLayout {
 
     private var leftX: CGFloat { 56 }
     private var centerX: CGFloat { size.width / 2 }
-    private var rightX: CGFloat { size.width - Self.processNodeWidth - 8 }
+    private var rightX: CGFloat { size.width - processNodeWidth - Self.trailingMargin }
     private var midY: CGFloat { size.height / 2 }
 
     var mac: CGPoint { CGPoint(x: centerX, y: midY) }
@@ -302,7 +327,7 @@ private struct FlowLayout {
     /// centres a view, so the x is offset by half the node width to keep the
     /// node's left edge — where its conduit lands — at `rightX`.
     func process(_ index: Int) -> CGPoint {
-        CGPoint(x: rightX + Self.processNodeWidth / 2, y: rowY(index))
+        CGPoint(x: rightX + processNodeWidth / 2, y: rowY(index))
     }
 
     private func rowY(_ index: Int) -> CGFloat {

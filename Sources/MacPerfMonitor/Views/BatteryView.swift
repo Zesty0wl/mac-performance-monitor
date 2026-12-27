@@ -423,6 +423,7 @@ struct BatteryView: View {
             Text(consumer.labeledName)
                 .font(.callout)
                 .lineLimit(1)
+                .help(consumer.labeledName)
             Spacer(minLength: 8)
             // Fixed-width track; the bar is a fraction of it. No GeometryReader —
             // a fixed 90pt track needs no measurement, and GeometryReaders in a
