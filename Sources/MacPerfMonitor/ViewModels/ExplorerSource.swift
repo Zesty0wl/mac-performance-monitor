@@ -19,6 +19,8 @@ protocol ExplorerSource: AnyObject {
     /// Seconds covered by one recorded process bucket.
     var processRecordingInterval: TimeInterval { get }
 
+    /// Why this Mac is not answering, or nil when it is.
+    var problem: String? { get }
     /// The newest machine reading.
     var liveSystem: SystemSample? { get }
     /// The newest full sample, with its processes.
@@ -36,6 +38,10 @@ protocol ExplorerSource: AnyObject {
         _ date: Date, completion: @escaping (Result<[ExplorerProcessObservation], Error>) -> Void)
     func loadExplorerMachineRecordAt(
         _ date: Date, completion: @escaping (Result<ExplorerMachineRecord?, Error>) -> Void)
+}
+
+extension ExplorerSource {
+    var problem: String? { nil }
 }
 
 /// This Mac.

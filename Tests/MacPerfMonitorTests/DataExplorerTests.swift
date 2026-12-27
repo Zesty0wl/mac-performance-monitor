@@ -589,13 +589,26 @@ final class DataExplorerTests: XCTestCase {
             Layout(columns: 1, laneHeight: 550))
     }
 
+    func testAMacWithLittleHistoryIsNotCalledOdd() {
+        func share(_ id: String, _ average: Double, _ coverage: Double) -> ComparedShare {
+            ComparedShare(id: id, name: "", chip: "", average: average, coverage: coverage)
+        }
+        let shares = [share("a", 90, 1), share("b", 88, 1), share("c", 91, 1)]
+        XCTAssertTrue(ComparedShare.odd(shares + [share("d", 10, 0.05)], unit: .percent).isEmpty)
+        XCTAssertEqual(
+            ComparedShare.odd(shares + [share("d", 10, 0.9)], unit: .percent).keys.sorted(), ["d"])
+    }
+
     func testMacNamesLoseOnlyWhatTheyAllShare() {
-        let distinct = ExplorerMetrics.distinct
+        func distinct(_ names: [String]) -> [String] { ExplorerMetrics.distinct(names) }
         XCTAssertEqual(distinct(["mac-studio-01", "mac-studio-02"]), ["01", "02"])
         XCTAssertEqual(distinct(["Studio Left", "Studio Light"]), ["Left", "Light"])
         XCTAssertEqual(distinct(["iris", "iridium"]), ["iris", "iridium"], "cut inside a word")
         XCTAssertEqual(distinct(["mac-", "mac-2"]), ["mac-", "mac-2"], "a name was lost")
         XCTAssertEqual(distinct(["mac-1"]), ["mac-1"])
+        XCTAssertEqual(
+            ExplorerMetrics.distinct(["This Mac", "node-1", "node-2"], except: "This Mac"),
+            ["This Mac", "1", "2"])
     }
 
     func testTemperatureAxesHaveRoundQuarters() {
@@ -768,7 +781,8 @@ final class DataExplorerTests: XCTestCase {
         }
         let macs = sources.enumerated().map { index, source in
             ComparedMac(
-                id: "mac-\(index)", name: "mac-studio-cluster-0\(index + 1)",
+                id: "mac-\(index)",
+                name: index == 0 ? "This Mac" : "mac-studio-cluster-0\(index + 1)",
                 chip: "Apple M3 Ultra",
                 source: source)
         }

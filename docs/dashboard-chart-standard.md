@@ -68,7 +68,10 @@ invent finer source data.
 
 ## Define the average precisely
 
-Raw rows have a weight of one. Stored rows carry their original sample count.
+Raw rows have a weight of one. The exception is Explorer's live edge, which can
+read faster than the Mac saves: such a reading weighs its share of the recording
+interval, so watching for an hour does not skew the day, and no sample count is
+shown for a range that contains them. Stored rows carry their original sample count.
 To combine rows, sum each mean multiplied by its count, then divide by the sum
 of counts. Apply the same rule to selected-range summaries. Do not take an
 unweighted average of stored averages.

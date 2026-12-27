@@ -94,8 +94,19 @@ struct ExplorerSystemField {
 
     /// `convert` maps each plotted value into the display unit (Celsius lanes
     /// to the person's temperature unit); weights and gaps are unaffected.
-    func column(_ points: [SystemHistoryPoint], convert: ((Double) -> Double)? = nil) -> LiveColumn
-    {
+    /// A single reading made sooner than `interval` after the one before it
+    /// counts for that much less, so an hour watched live does not outweigh
+    /// the rest of the day.
+    func column(
+        _ points: [SystemHistoryPoint], interval: TimeInterval = 0,
+        convert: ((Double) -> Double)? = nil
+    ) -> LiveColumn {
+        func share(_ index: Int) -> Double {
+            guard index > 0, interval > 0 else { return 1 }
+            let part = points[index].date.timeIntervalSince(points[index - 1].date) / interval
+            // Saved rows are never exactly on time.
+            return part > 0 && part < 0.75 ? part : 1
+        }
         let convert = convert ?? { $0 }
         return LiveColumn(
             times: points.map { $0.date.timeIntervalSinceReferenceDate }[...],
@@ -108,9 +119,9 @@ struct ExplorerSystemField {
                 point.bucketDuration == 0
                     ? (value(point).map(convert) ?? .nan) : (minimum?(point).map(convert) ?? .nan)
             }[...],
-            weights: points.map { point in
+            weights: points.enumerated().map { index, point in
                 if value(point) == nil { return 0 }
-                if point.bucketDuration == 0 { return 1 }
+                if point.bucketDuration == 0 { return share(index) }
                 if peakOnly { return .nan }
                 return weight?(point) ?? (weight == nil ? Double(point.sampleCount) : .nan)
             }[...],
@@ -194,13 +205,16 @@ enum ExplorerMetrics {
     /// Mac names without what they all start with: "mac-studio-01" and
     /// "mac-studio-02" become "01" and "02". Cut only at a word's end, and
     /// only when every name keeps something.
-    static func distinct(_ names: [String]) -> [String] {
-        guard names.count > 1, let first = names.first else { return names }
+    /// `kept` is a name that is not a Mac's own, such as "This Mac", and is
+    /// neither cut nor compared.
+    static func distinct(_ all: [String], except kept: String? = nil) -> [String] {
+        let names = all.filter { $0 != kept }
+        guard names.count > 1, let first = names.first else { return all }
         let shared = names.dropFirst().reduce(first) { $0.commonPrefix(with: $1) }
-        guard let cut = shared.lastIndex(where: { " -_.".contains($0) }) else { return names }
+        guard let cut = shared.lastIndex(where: { " -_.".contains($0) }) else { return all }
         let length = shared.distance(from: shared.startIndex, to: cut) + 1
-        let rest = names.map { String($0.dropFirst(length)) }
-        return rest.contains("") ? names : rest
+        let rest = all.map { $0 == kept ? $0 : String($0.dropFirst(length)) }
+        return rest.contains("") ? all : rest
     }
 
     static let palette: [Color] = [.blue, .green, .orange, .pink, .teal, .red, .indigo, .purple]

@@ -89,6 +89,7 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
     }
 
     func disconnect() {
+        reads.clear()
         connecting?.cancel()
         connecting = nil
         client?.close()
@@ -185,6 +186,8 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
 
     private func connected() async throws -> RemoteClient {
         if let client { return client }
+        // A question left over from before must not reopen the connection.
+        guard demand != .none else { throw RemoteConnectionError.disconnected }
         if let lastFailure, Date().timeIntervalSince(lastFailure.date) < 3 {
             throw lastFailure.error
         }
@@ -240,7 +243,14 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
     var machineRecordingInterval: TimeInterval { status?.machineInterval ?? 15 }
     var processRecordingInterval: TimeInterval { status?.processInterval ?? 60 }
 
+    var problem: String? {
+        if case .offline(let reason) = state { return reason }
+        return nil
+    }
+
     var liveSystem: SystemSample? {
+        // The last status outlives the connection, and is not a live reading.
+        guard !state.isOffline else { return nil }
         guard var system = live?.system ?? status?.system else { return nil }
         system.timestamp.addTimeInterval(-clockOffset)
         // A reading cannot be from the future.
@@ -363,6 +373,12 @@ final class ReadQueue {
     enum Kind { case window, search, processes, machineRow }
     private var isRunning = false
     private var waiting: [(kind: Kind, drop: () -> Void, run: () async -> Void)] = []
+
+    func clear() {
+        let dropped = waiting
+        waiting = []
+        dropped.forEach { $0.drop() }
+    }
 
     func add(_ kind: Kind, drop: @escaping () -> Void, run: @escaping () async -> Void) {
         if let index = waiting.firstIndex(where: { $0.kind == kind }) {

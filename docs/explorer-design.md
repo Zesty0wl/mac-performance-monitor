@@ -31,7 +31,7 @@ full history was off. See [Adaptive alerts](adaptive-alerts.md).
    Click one to chart it. Disk charts list processes by CPU, because disk rates
    are not recorded for each process. Expand **Recorded machine row** for every
    field in that stored row.
-5. In the inspector's **Processes** tab, see all the observations at or before
+5. In the inspector's **Processes** tab, see all the observations for
    the pinned time, and choose how to order them.
 6. Use **Metrics** to add related charts. Use the sidebar's **Processes** tab
    to search names and PIDs, including processes that have exited.
@@ -122,7 +122,11 @@ started recording inside the window is read at the finest resolution it has.
 Zoom cannot recover discarded raw data. A window narrower than its source interval expands to show that
 interval. Stored intervals retain their original width after settings change.
 
-The inspector never substitutes a future raw sample. It shows the last fresh
+A process scan says what happened since the one before it, so the process list
+uses the first scan at or after the pinned time. If that is not saved yet, it
+says so and waits. Without one, it uses the last scan before.
+
+For the charts' own values, the inspector never substitutes a future raw sample. It shows the last fresh
 observation before the cursor, or a stored interval that covers the cursor.
 Its timestamp can differ from the selected time. An interval value describes
 the whole source interval, not an exact reading at every second within it.

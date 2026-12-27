@@ -575,27 +575,36 @@ struct DataExplorerView: View {
                 focused: explorer.focusedLaneID != nil,
                 reserved: (explorer.error == nil ? 0 : Self.errorBannerHeight)
                     + (needsProcesses ? Self.processPromptHeight : 0))
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    errorBanner
-                    // A short last row shares its width, so no cell is empty.
-                    let lanes = visibleLanes
-                    ForEach(
-                        Array(stride(from: 0, to: lanes.count, by: layout.columns)), id: \.self
-                    ) { first in
-                        HStack(spacing: 0) {
-                            ForEach(lanes[first..<min(first + layout.columns, lanes.count)]) {
-                                laneCell($0, height: layout.laneHeight)
+            ScrollViewReader { scroller in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        errorBanner
+                        // A short last row shares its width, so no cell is empty.
+                        let lanes = visibleLanes
+                        ForEach(
+                            Array(stride(from: 0, to: lanes.count, by: layout.columns)), id: \.self
+                        ) { first in
+                            HStack(spacing: 0) {
+                                ForEach(lanes[first..<min(first + layout.columns, lanes.count)]) {
+                                    laneCell($0, height: layout.laneHeight)
+                                }
                             }
                         }
+                        if needsProcesses { processPrompt }
+                        if explorer.lanes.isEmpty {
+                            ContentUnavailableView(
+                                "No metrics selected", systemImage: "chart.xyaxis.line"
+                            )
+                            .frame(minHeight: 280)
+                        }
                     }
-                    if needsProcesses { processPrompt }
-                    if explorer.lanes.isEmpty {
-                        ContentUnavailableView(
-                            "No metrics selected", systemImage: "chart.xyaxis.line"
-                        )
-                        .frame(minHeight: 280)
+                }
+                // The chart the inspector describes is never out of sight.
+                .onChange(of: explorer.selectedLaneID, initial: true) { _, id in
+                    guard let index = visibleLanes.firstIndex(where: { $0.id == id }) else {
+                        return
                     }
+                    scroller.scrollTo(index / layout.columns * layout.columns)
                 }
             }
         }
@@ -983,8 +992,12 @@ private struct ExplorerTopProcesses: View {
                     )
                     .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 }
+                if explorer.awaitsScan {
+                    Label("Waiting for the next process reading", systemImage: "hourglass")
+                        .font(.caption2).foregroundStyle(.orange)
+                }
                 ForEach(rows.prefix(6)) { row($0, rank: rank) }
-                if rows.isEmpty, !explorer.inspecting {
+                if rows.isEmpty, !explorer.inspecting, !explorer.awaitsScan {
                     Text("No recent process observations at this time")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -1208,7 +1221,8 @@ private struct ExplorerLaneValues: View {
         let model = lane.feed.model
         let full = model.series.map(\.name)
         let shown =
-            distinct && !lane.definition.isProcess ? ExplorerMetrics.distinct(full) : full
+            distinct && !lane.definition.isProcess
+            ? ExplorerMetrics.distinct(full, except: t("This Mac")) : full
         return ForEach(Array(model.series.enumerated()), id: \.offset) { index, series in
             let reading = DataExplorerModel.reading(series, at: cursor.date, model: model)
             let value = reading.value.map(lane.definition.unit.format)

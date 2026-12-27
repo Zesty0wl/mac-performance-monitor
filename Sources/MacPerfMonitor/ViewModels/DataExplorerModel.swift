@@ -40,7 +40,11 @@ struct ComparedShare: Identifiable, Equatable {
         case .celsius: least = TemperatureFormat.converter()(12) - TemperatureFormat.converter()(0)
         default: return [:]
         }
-        let known = shares.compactMap { share in share.average.map { (share.id, $0) } }
+        // An average over a few minutes says little beside one over the day.
+        let fullest = shares.map(\.coverage).max() ?? 0
+        let known = shares.compactMap { share in
+            share.coverage < fullest / 2 ? nil : share.average.map { (share.id, $0) }
+        }
         guard known.count > 2 else { return [:] }
         func middle(_ values: [Double]) -> Double {
             let sorted = values.sorted()
@@ -79,6 +83,8 @@ final class DataExplorerModel: ObservableObject {
     @Published private(set) var observationTime: Date?
     @Published private(set) var machineRecord: ExplorerMachineRecord?
     @Published private(set) var inspecting = false
+    /// The scan that covers the pinned moment has not been saved yet.
+    @Published private(set) var awaitsScan = false
     @Published private(set) var lanes: [ExplorerLane] = []
     @Published private(set) var enabled = ExplorerMetrics.defaultIDs
     @Published private(set) var selectedProcesses: [ExplorerProcess] = []
@@ -123,6 +129,12 @@ final class DataExplorerModel: ObservableObject {
     private var publishedFullScale: Set<String> = []
     private var tailInFlight = false
     private var liveAppended = 0
+    /// When saved rows last arrived for each Mac, whatever was in them.
+    private var tailAnswered: [String: Date] = [:]
+    private var tailFailed = false
+    private var needsRecolour = false
+    /// The Mac whose line stands out while the others fade.
+    private(set) var highlightedMac: String?
     private var sharesComputed = Date.distantPast
     /// Counts redraws, so a view of the readings knows when they are new.
     private(set) var revision = 0
@@ -208,6 +220,8 @@ final class DataExplorerModel: ObservableObject {
         loadedAt = nil
         tailInFlight = false
         tailAsked = [:]
+        tailAnswered = [:]
+        tailFailed = false
         cursor.clear()
         clearObservation()
     }
@@ -257,6 +271,13 @@ final class DataExplorerModel: ObservableObject {
         ExplorerMetrics.macPalette[comparedColors[id] ?? 0]
     }
 
+    func highlight(_ id: String?) {
+        guard id != highlightedMac else { return }
+        highlightedMac = id
+        needsRecolour = true
+        rebuild(replacing: false)
+    }
+
     func compareSeries(_ index: Int, in laneID: String) {
         comparedSeries[laneID] = index
         rebuild(replacing: true)
@@ -297,13 +318,19 @@ final class DataExplorerModel: ObservableObject {
 
     private func appendComparedTails() {
         for mac in compared {
+            if let problem = mac.source.problem {
+                note(problem, for: mac.id)
+                continue
+            }
             guard mac.source.hasHistory, mac.source.isRecordingHistory else {
                 appendLive(from: mac)
+                note(nil, for: mac.id)
                 continue
             }
             if appendLiveEdge(
                 from: mac.source, to: &comparedSystems[mac.id, default: []], key: mac.id)
             {
+                note(nil, for: mac.id)
                 continue
             }
             guard tailIsDue(mac.id), comparedInFlight.insert(mac.id).inserted else { continue }
@@ -324,6 +351,7 @@ final class DataExplorerModel: ObservableObject {
                         rows.append(row)
                     }
                     self.comparedSystems[mac.id] = rows
+                    self.tailAnswered[mac.id] = Date()
                     self.comparisonProblems[mac.id] = nil
                     self.loadedAt = Date()
                 case .failure(let error):
@@ -338,6 +366,10 @@ final class DataExplorerModel: ObservableObject {
             }
         }
         rebuild(replacing: false)
+    }
+
+    private func note(_ problem: String?, for id: String) {
+        if comparisonProblems[id] != problem { comparisonProblems[id] = problem }
     }
 
     private func appendLive(from mac: ComparedMac) {
@@ -585,6 +617,7 @@ final class DataExplorerModel: ObservableObject {
         machineRecord = nil
         observationGeneration += 1
         let request = observationGeneration
+        awaitsScan = false
         guard !isComparing, let source else { return }
         if !usesRecordedHistory, let snapshot = source.latest,
             snapshot.system.timestamp <= date,
@@ -598,14 +631,7 @@ final class DataExplorerModel: ObservableObject {
             return
         }
         inspecting = true
-        source.loadExplorerProcessesAt(date) { [weak self] result in
-            guard let self, request == self.observationGeneration, self.active else { return }
-            self.inspecting = false
-            switch result {
-            case .success(let rows): self.observations = rows
-            case .failure(let error): self.error = error.localizedDescription
-            }
-        }
+        loadObservations(at: date, from: source, request: request)
         source.loadExplorerMachineRecordAt(date) { [weak self] result in
             guard let self, request == self.observationGeneration, self.active else { return }
             switch result {
@@ -615,7 +641,37 @@ final class DataExplorerModel: ObservableObject {
         }
     }
 
+    /// A scan says what happened since the one before it, so the scan that
+    /// explains a moment just past may not have been made yet. Asks again
+    /// until it has, or is clearly not coming.
+    private func loadObservations(
+        at date: Date, from source: any ExplorerSource, request: Int
+    ) {
+        source.loadExplorerProcessesAt(date) { [weak self] result in
+            guard let self, request == self.observationGeneration, self.active else { return }
+            self.inspecting = false
+            switch result {
+            case .success(let rows): self.observations = rows
+            case .failure(let error):
+                self.awaitsScan = false
+                self.error = error.localizedDescription
+                return
+            }
+            let newest = self.observations.map(\.point.date).max() ?? .distantPast
+            let patience = min(150, source.processRecordingInterval * 1.5 + 5)
+            self.awaitsScan =
+                source.isRecordingHistory && newest < date
+                && Date().timeIntervalSince(date) < patience
+            guard self.awaitsScan else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, request == self.observationGeneration, self.active else { return }
+                self.loadObservations(at: date, from: source, request: request)
+            }
+        }
+    }
+
     private func clearObservation() {
+        awaitsScan = false
         observationGeneration += 1
         observations = []
         observationTime = nil
@@ -736,6 +792,10 @@ final class DataExplorerModel: ObservableObject {
         } else if usesRecordedHistory {
             let live = source.map { appendLiveEdge(from: $0, to: &system, key: "") } ?? false
             if live {
+                if tailFailed {
+                    tailFailed = false
+                    error = nil
+                }
                 system.removeAll { $0.date < domain.lowerBound }
                 rebuild(replacing: false)
             }
@@ -766,15 +826,20 @@ final class DataExplorerModel: ObservableObject {
         else { return false }
         // An average already covers the time up to its end.
         let missing = sample.timestamp.timeIntervalSince(last.date) - last.bucketDuration
-        // Saved rows can have the same hole, if that Mac was asleep. Ask once.
-        let asked = Date().timeIntervalSince(tailAsked[key] ?? .distantPast) < 10
-        guard missing <= interval * 2.5 || (asked && !tailIsDue(key)) else { return false }
+        // A hole is filled from saved rows before anything newer is added, or
+        // they would arrive too late to go in. Saved rows can have the same
+        // hole, if that Mac was asleep, so one answer is enough.
+        let answered = Date().timeIntervalSince(tailAnswered[key] ?? .distantPast) < 10
+        guard missing <= interval * 2.5 || answered else { return false }
         guard missing > 0 else { return true }
         rows.append(SystemHistoryPoint(sample: sample))
         // Every reading is kept, or a spike would show and then vanish. After
         // hours of that, saved rows take over.
         liveAppended += 1
-        if liveAppended > 20_000 { DispatchQueue.main.async { [weak self] in self?.refresh() } }
+        if liveAppended > 20_000 {
+            liveAppended = 0
+            DispatchQueue.main.async { [weak self] in self?.refresh() }
+        }
         return true
     }
 
@@ -797,10 +862,14 @@ final class DataExplorerModel: ObservableObject {
             switch result {
             case .success(let data):
                 self.mergeRecordedTail(data)
+                self.tailAnswered[""] = Date()
+                self.tailFailed = false
                 self.error = nil
                 self.loadedAt = Date()
                 self.rebuild(replacing: false)
-            case .failure(let error): self.error = error.localizedDescription
+            case .failure(let error):
+                self.tailFailed = true
+                self.error = error.localizedDescription
             }
         }
     }
@@ -922,35 +991,41 @@ final class DataExplorerModel: ObservableObject {
         let fullScale = fullScaleLaneIDs
         let highResolution = machineRecordingInterval
         let standardResolution = processRecordingInterval
+        let highlighted = compared.contains { $0.id == highlightedMac } ? highlightedMac : nil
         let comparison = compared.map { mac in
             Comparison(
-                id: mac.id, name: mac.name, chip: mac.chip, color: color(forMac: mac.id),
+                id: mac.id, name: mac.name, chip: mac.chip,
+                color: color(forMac: mac.id)
+                    .opacity(highlighted == nil || highlighted == mac.id ? 1 : 0.18),
                 rows: comparedSystems[mac.id] ?? [],
                 interval: mac.source.isRecordingHistory ? mac.source.machineRecordingInterval : 5)
         }
         let comparedSeries = comparedSeries
-        if comparison.isEmpty {
-            if !shares.isEmpty { shares = [:] }
-        } else if needsChartReplacement || Date().timeIntervalSince(sharesComputed) >= 0.9 {
-            sharesComputed = Date()
-            shares = Self.shares(
-                definitions: definitions, comparison: comparison, series: comparedSeries,
-                domain: domain)
-        }
-        let publish: @MainActor ([(ExplorerLaneDefinition, TrendModel)]) -> Void = {
-            [weak self] models in
-            guard let self, request == self.preparationGeneration else { return }
-            self.publish(models, replacing: self.needsChartReplacement, fullScale: fullScale)
-            self.needsChartReplacement = false
-            self.preparing = false
-        }
+        if comparison.isEmpty, !shares.isEmpty { shares = [:] }
+        let needsShares =
+            !comparison.isEmpty
+            && (needsChartReplacement || Date().timeIntervalSince(sharesComputed) >= 0.9)
+        let publish:
+            @MainActor ([(ExplorerLaneDefinition, TrendModel)], [String: [ComparedShare]]?) -> Void =
+                {
+                    [weak self] models, shares in
+                    guard let self, request == self.preparationGeneration else { return }
+                    if let shares {
+                        self.sharesComputed = Date()
+                        self.shares = shares
+                    }
+                    self.publish(
+                        models, replacing: self.needsChartReplacement, fullScale: fullScale)
+                    self.needsChartReplacement = false
+                    self.preparing = false
+                }
         if synchronously {
             publish(
                 Self.prepare(
                     definitions: definitions, system: system, histories: histories,
                     identities: identities, colors: colors, domain: domain, fullScale: fullScale,
                     highResolution: highResolution, standardResolution: standardResolution,
-                    comparison: comparison, comparedSeries: comparedSeries))
+                    comparison: comparison, comparedSeries: comparedSeries), nil)
         } else {
             let work = DispatchWorkItem {
                 let models = Self.prepare(
@@ -958,7 +1033,12 @@ final class DataExplorerModel: ObservableObject {
                     identities: identities, colors: colors, domain: domain, fullScale: fullScale,
                     highResolution: highResolution, standardResolution: standardResolution,
                     comparison: comparison, comparedSeries: comparedSeries)
-                DispatchQueue.main.async { publish(models) }
+                let shares =
+                    needsShares
+                    ? Self.shares(
+                        definitions: definitions, comparison: comparison, series: comparedSeries,
+                        domain: domain) : nil
+                DispatchQueue.main.async { publish(models, shares) }
             }
             preparation = work
             preparationQueue.async(execute: work)
@@ -1057,14 +1137,17 @@ final class DataExplorerModel: ObservableObject {
                     let field = fields[fields.indices.contains(index) ? index : 0]
                     model.series = comparison.map { mac in
                         TrendSurfaceSeries(
-                            column: field.column(mac.rows, convert: convert), color: mac.color,
+                            column: field.column(
+                                mac.rows, interval: mac.interval, convert: convert),
+                            color: mac.color,
                             name: mac.name)
                     }
                     break
                 }
                 model.series = fields.map { field in
                     TrendSurfaceSeries(
-                        column: field.column(system, convert: convert), color: field.color,
+                        column: field.column(system, interval: highResolution, convert: convert),
+                        color: field.color,
                         name: field.name)
                 }
             case .process(let metric):
@@ -1163,10 +1246,11 @@ final class DataExplorerModel: ObservableObject {
                     model.yDomain = model.yDomain.map(Self.roundTemperatures)
                 }
             }
-            feed.publish(model, replacingHistory: replacing)
+            feed.publish(model, replacingHistory: replacing || needsRecolour)
             feeds[definition.id] = feed
             result.append(ExplorerLane(definition: definition, feed: feed))
         }
+        needsRecolour = false
         publishedFullScale = fullScale
         revision += 1
         let order = [

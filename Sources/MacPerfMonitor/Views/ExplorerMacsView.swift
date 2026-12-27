@@ -369,6 +369,7 @@ struct ExplorerBalanceList: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { explorer.highlight($0 ? share.id : nil) }
         .help(
             [share.chip, t("Click to look at this Mac alone")].filter { !$0.isEmpty }.joined(
                 separator: "\n")

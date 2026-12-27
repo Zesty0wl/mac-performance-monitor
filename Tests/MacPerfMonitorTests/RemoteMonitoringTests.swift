@@ -320,6 +320,81 @@ final class RemoteMonitoringTests: XCTestCase {
         XCTAssertEqual(log.value, ["one", "dropped two", "three", "words"])
     }
 
+    func testAFailedRequestForMissingRowsIsRetriedBeforeGoingLive() async throws {
+        let start = Date()
+        let source = StubSource(rows: [RemoteFixtures.row(at: start - 300, gpu: 10)])
+        let explorer = DataExplorerModel()
+        explorer.refreshInterval = { 0.25 }
+        explorer.start(source: source, identities: [])
+        for _ in 0..<200 where explorer.system.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        source.rows = nil
+        source.liveSystem = RemoteFixtures.system(at: start, gpu: 70)
+        explorer.tick()
+        try await Task.sleep(for: .milliseconds(1000))
+        explorer.tick()
+        XCTAssertEqual(explorer.system.count, 1, "a live reading hid the hole")
+        XCTAssertNotNil(explorer.error)
+        source.rows = [
+            RemoteFixtures.row(at: start - 300, gpu: 10),
+            RemoteFixtures.row(at: start - 100, gpu: 20),
+        ]
+        for _ in 0..<40 where explorer.system.count < 3 {
+            try await Task.sleep(for: .milliseconds(100))
+            explorer.tick()
+        }
+        XCTAssertEqual(explorer.system.map(\.gpuUtilization), [10, 20, 70])
+        XCTAssertNil(explorer.error)
+        explorer.stop()
+    }
+
+    func testAComparedMacThatStopsAnsweringIsNamedUntilItIsBack() async throws {
+        let source = StubSource(rows: [RemoteFixtures.row(at: Date() - 1, gpu: 10)])
+        let explorer = DataExplorerModel()
+        explorer.refreshInterval = { 0.25 }
+        explorer.start(source: source, identities: [])
+        explorer.compare([ComparedMac(id: "a", name: "A", chip: "", source: source)])
+        try await Task.sleep(for: .milliseconds(100))
+        source.problem = "gone"
+        explorer.tick()
+        XCTAssertEqual(explorer.comparisonProblems, ["a": "gone"])
+        source.problem = nil
+        source.liveSystem = RemoteFixtures.system(at: Date(), gpu: 10)
+        try await Task.sleep(for: .milliseconds(1000))
+        explorer.tick()
+        XCTAssertEqual(explorer.comparisonProblems, [:])
+        explorer.stop()
+    }
+
+    func testAMomentJustPastWaitsForTheScanThatCoversIt() async throws {
+        let now = Date()
+        let source = StubSource(rows: [])
+        source.scans = [now - 20]
+        let explorer = DataExplorerModel()
+        explorer.start(source: source, identities: [])
+        explorer.inspect(now - 1)
+        XCTAssertTrue(explorer.awaitsScan)
+        source.scans.append(now)
+        for _ in 0..<40 where explorer.awaitsScan { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertFalse(explorer.awaitsScan)
+        XCTAssertEqual(explorer.observations.first?.point.date, now)
+        explorer.inspect(now - 3600)
+        XCTAssertFalse(explorer.awaitsScan, "waited for a scan that will never be made")
+        explorer.stop()
+    }
+
+    func testReadingsMadeWhileWatchingDoNotOutweighSavedOnes() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let field = ExplorerSystemField(name: "", color: .blue) { $0.gpuUtilization }
+        let rows =
+            (0..<10).map { RemoteFixtures.row(at: start + Double($0) * 10, gpu: 0) }
+            + (1...100).map { RemoteFixtures.row(at: start + 90 + Double($0), gpu: 100) }
+        let weights = try XCTUnwrap(field.column(rows, interval: 10).weights)
+        XCTAssertEqual(weights.prefix(10).reduce(0, +), 10, accuracy: 0.01)
+        XCTAssertEqual(weights.suffix(100).reduce(0, +), 10, accuracy: 0.01)
+    }
+
     func testALiveSpikeStaysOnALongPeriod() async throws {
         let start = Date()
         let source = StubSource(rows: [RemoteFixtures.row(at: start - 1, gpu: 10)])
@@ -396,6 +471,18 @@ private enum RemoteFixtures {
         return sample
     }
 
+    static func observation(at time: Date) -> ExplorerProcessObservation {
+        let sample = ProcessSample(
+            timestamp: time, pid: 9, ppid: 1, name: "p", physFootprint: 1, residentSize: 1,
+            virtualSize: 1, lifetimeMaxFootprint: 1, cpuPercent: 1, cpuTimeUser: 0,
+            cpuTimeSystem: 0, threadCount: 1, fdTotal: 0, fdVnode: 0, fdSocket: 0, fdPipe: 0,
+            fdOther: 0, diskBytesRead: 0, diskBytesWritten: 0, isTranslated: false,
+            architecture: .arm64, startTime: time, uid: 501, dataSource: .directUserRead,
+            footprintReadable: true)
+        return ExplorerProcessObservation(
+            process: ExplorerProcess(sample: sample), point: ExplorerProcessPoint(sample: sample))
+    }
+
     static func row(at time: Date, gpu: Double) -> SystemHistoryPoint {
         SystemHistoryPoint(sample: system(at: time, gpu: gpu))
     }
@@ -416,6 +503,8 @@ private final class StubSource: ExplorerSource {
     var machineRecordingInterval: TimeInterval { 10 }
     var processRecordingInterval: TimeInterval { 60 }
     var liveSystem: SystemSample?
+    var problem: String?
+    var scans: [Date] = []
     var latest: Sampler.Snapshot? { nil }
     var displayProcesses: [ProcessSample] { [] }
     func loadExplorerWindow(
@@ -436,7 +525,10 @@ private final class StubSource: ExplorerSource {
     ) { completion(.success([])) }
     func loadExplorerProcessesAt(
         _ date: Date, completion: @escaping (Result<[ExplorerProcessObservation], Error>) -> Void
-    ) { completion(.success([])) }
+    ) {
+        let scan = scans.first { $0 >= date } ?? scans.last
+        completion(.success(scan.map { [RemoteFixtures.observation(at: $0)] } ?? []))
+    }
     func loadExplorerMachineRecordAt(
         _ date: Date, completion: @escaping (Result<ExplorerMachineRecord?, Error>) -> Void
     ) { completion(.success(nil)) }
