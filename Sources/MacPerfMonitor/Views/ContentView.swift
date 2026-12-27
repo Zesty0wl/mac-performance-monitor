@@ -367,6 +367,7 @@ struct ProcessesTab: View {
     @Binding var selection: ProcessIdentity?
 
     @AppStorage(ProcessListLayout.storageKey) private var layout = ProcessListLayout.initial
+    @State private var layoutToRestore: ProcessListLayout?
 
     /// True once the tab has opened its initial selection, so the one-time
     /// auto-expand of the top process happens only on the first visit and never
@@ -397,6 +398,10 @@ struct ProcessesTab: View {
             autoSelectTopProcessIfNeeded()
         }
         .onChange(of: appState.navigationTarget) { _, _ in consumeNavigationTarget() }
+        .onDisappear {
+            if let layoutToRestore, layout == .apps { layout = layoutToRestore }
+            layoutToRestore = nil
+        }
         .onChange(of: model.latest?.processes.count) { _, _ in autoSelectTopProcessIfNeeded() }
     }
 
@@ -434,6 +439,12 @@ struct ProcessesTab: View {
     /// the detail inspector) and clear the pending target so it fires once.
     private func consumeNavigationTarget() {
         guard let target = appState.navigationTarget else { return }
+        // Only the Apps layout has a row for an app. It is for this visit: the
+        // chosen layout comes back when the tab is left.
+        if target.isAppGroup, layout != .apps {
+            layoutToRestore = layout
+            layout = .apps
+        }
         selection = target
         didAutoSelect = true
         appState.navigationTarget = nil

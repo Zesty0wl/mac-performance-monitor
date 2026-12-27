@@ -35,7 +35,6 @@ struct DashboardView: View {
     @State private var ranking: DashboardRanking?
     @AppStorage("dashboard.apps.metric") private var appMetric: AppUseMetric = .cpu
     @AppStorage("dashboard.apps.overRange") private var appsOverRange = false
-    @AppStorage(ProcessListLayout.storageKey) private var processLayout = ProcessListLayout.initial
     @State private var detailSnapshot: DashboardDetailSnapshot?
 
     private let topology = CPUTopology.current
@@ -70,6 +69,7 @@ struct DashboardView: View {
             .padding(20)
         }
         .onAppear {
+            now.limits = AlertSettings().config
             reload()
             // Keep the GPU/SMC read path live while the dashboard is visible
             // so the thermal panel tracks in real time even when recording is
@@ -133,8 +133,6 @@ struct DashboardView: View {
     // MARK: - Where things lead
 
     private func openProcess(_ identity: ProcessIdentity) {
-        // The other layouts have no row for an app to select.
-        if identity.isAppGroup { processLayout = .apps }
         appState.navigationTarget = identity
     }
 
@@ -570,7 +568,7 @@ struct DashboardView: View {
                 pts, span: requested.seconds, storedSpacing: Self.storedSpacing(requested),
                 live: model.liveSystem, cpu: model.smoothedCPU, liveCPU: model.liveCPU,
                 totalRAM: model.liveSystem?.totalRAM ?? model.latest?.system.totalRAM ?? 0)
-            self.now.add(model.systemHistory.elements(), limits: AlertSettings().config)
+            self.now.add(model.systemHistory.elements())
             self.refreshNow(force: true)
             self.loadedRange = requested
         }
@@ -801,9 +799,11 @@ private final class DashboardTimelineStore: ObservableObject {
         if window.count >= 2, !hasEnoughHistory { hasEnoughHistory = true }
     }
 
-    /// Adds readings made since the last one here, without drawing them.
+    /// Adds readings made since the last one here, without drawing them. Not for
+    /// a range of minute or hour rows: a page left open there would gather a day
+    /// of single readings, each counting as much as a whole saved row.
     func catchUp(_ history: some BidirectionalCollection<SystemSample>) {
-        guard let last = latestSystem?.timestamp else { return }
+        guard storedSpacing == 0, let last = latestSystem?.timestamp else { return }
         for system in history.reversed().prefix(while: { $0.timestamp > last }).reversed()
         where window.append(Self.point(from: system)) {
             latestSystem = system

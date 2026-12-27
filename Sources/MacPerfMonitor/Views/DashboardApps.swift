@@ -103,7 +103,8 @@ final class DashboardNow: ObservableObject {
     /// The last few seconds, about as long as a process reading covers, so an
     /// app's share is taken of the same moment.
     private var recent: [(date: Date, cpu: Double, gpu: Double?)] = []
-    private var limits = AlertConfig.default
+    /// Set before the first reading, which is judged by them.
+    var limits = AlertConfig.default
     private var last = Date.distantPast
     private var refreshed = Date.distantPast
     static let interval: TimeInterval = 1.9
@@ -122,8 +123,7 @@ final class DashboardNow: ObservableObject {
     /// Takes every reading made since the last call, not only the newest: the
     /// page may redraw once a minute, and the alerts judge each reading. The
     /// first call takes the last minute, so the line has an answer at once.
-    func add(_ history: some BidirectionalCollection<SystemSample>, limits: AlertConfig? = nil) {
-        if let limits { self.limits = limits }
+    func add(_ history: some BidirectionalCollection<SystemSample>) {
         guard let newest = history.last?.timestamp else { return }
         if newest < last {
             // The clock went back: what came before cannot be compared.

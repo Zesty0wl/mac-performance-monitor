@@ -122090,7 +122090,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vergleiche aktive Zeit, Benutzerzeit und Systemzeit pro Kern. Nutze die CPU-intensivsten Prozesse, um die Arbeitslast zu erkennen. Öffne diese Ansicht erneut für einen aktuellen Messwert; sie zeichnet keine historischen Zeitreihen pro Kern auf."
+            "value" : "Vergleiche aktive Zeit, Benutzerzeit und Systemzeit pro Kern. Nutze „Was diesen Mac beansprucht“, um die Arbeitslast zu erkennen. Öffne diese Ansicht erneut für einen aktuellen Messwert; sie zeichnet keine historischen Zeitreihen pro Kern auf."
           }
         },
         "en" : {
@@ -122102,19 +122102,19 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Comparez les temps actif, utilisateur et système de chaque cœur. Identifiez la charge grâce aux principaux processus CPU. Rouvrez cette fenêtre pour un nouvel échantillon ; aucune série historique par cœur n’est enregistrée pour cette vue."
+            "value" : "Comparez les temps actif, utilisateur et système de chaque cœur. Identifiez la charge grâce à « Ce qui utilise ce Mac ». Rouvrez cette fenêtre pour un nouvel échantillon ; aucune série historique par cœur n’est enregistrée pour cette vue."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "比较每个核心的繁忙、用户和系统时间。使用 CPU 占用最高的进程来识别工作负载。重新打开此窗口可获取新样本；此视图不记录各核心的历史时间序列。"
+            "value" : "比较每个核心的繁忙、用户和系统时间。使用“什么在使用这台 Mac”来识别工作负载。重新打开此窗口可获取新样本；此视图不记录各核心的历史时间序列。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Сравните время занятости, пользовательское и системное время для каждого ядра. Используйте список основных процессов CPU для определения нагрузки. Откройте эту панель снова для нового замера; история по отдельным ядрам в этом виде не сохраняется."
+            "value" : "Сравните время занятости, пользовательское и системное время для каждого ядра. Используйте «Что использует этот Mac» для определения нагрузки. Откройте эту панель снова для нового замера; история по отдельным ядрам в этом виде не сохраняется."
           }
         }
       }
@@ -122125,7 +122125,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vergleiche Lese- und Schreibspitzen mit den datenträgerintensivsten Prozessen. Prüfe im Tab „Datenträger“ die aktive Zeit und Latenz des Geräts. Caches und verzögerte Schreibvorgänge können den physischen Datenverkehr gegenüber der verursachenden Prozessaktivität zeitlich verschieben."
+            "value" : "Vergleiche Lese- und Schreibspitzen mit „Was diesen Mac beansprucht“. Prüfe im Tab „Datenträger“ die aktive Zeit und Latenz des Geräts. Caches und verzögerte Schreibvorgänge können den physischen Datenverkehr gegenüber der verursachenden Prozessaktivität zeitlich verschieben."
           }
         },
         "en" : {
@@ -122137,19 +122137,19 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Comparez les pics de lecture et d’écriture aux principaux processus disque. Consultez l’onglet Disque pour examiner le temps d’activité et la latence. Les caches et les écritures différées peuvent décaler le trafic physique par rapport à l’activité du processus qui l’a provoqué."
+            "value" : "Comparez les pics de lecture et d’écriture à « Ce qui utilise ce Mac ». Consultez l’onglet Disque pour examiner le temps d’activité et la latence. Les caches et les écritures différées peuvent décaler le trafic physique par rapport à l’activité du processus qui l’a provoqué."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将读写突发与磁盘活动最高的进程进行比较。在“磁盘”选项卡中检查设备繁忙时间和延迟。缓存和延迟写入可能使物理流量与产生它的进程活动在时间上错开。"
+            "value" : "将读写突发与“什么在使用这台 Mac”进行比较。在“磁盘”选项卡中检查设备繁忙时间和延迟。缓存和延迟写入可能使物理流量与产生它的进程活动在时间上错开。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Сравните всплески чтения и записи со списком основных процессов диска. Используйте вкладку «Диск» для проверки времени занятости и задержки устройства. Кэширование и отложенная запись могут смещать физический трафик по времени относительно вызвавшей его активности процесса."
+            "value" : "Сравните всплески чтения и записи со списком «Что использует этот Mac». Используйте вкладку «Диск» для проверки времени занятости и задержки устройства. Кэширование и отложенная запись могут смещать физический трафик по времени относительно вызвавшей его активности процесса."
           }
         }
       }
@@ -122160,7 +122160,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vergleiche den Mittelwert mit dem gemessenen Bereich und prüfe dann die CPU-Kerne und CPU-intensivsten Prozesse. Lastmittelwerte beschreiben wartende oder laufende Arbeit, keinen Prozentsatz. Vergleiche sie mit der Kernanzahl des Macs."
+            "value" : "Vergleiche den Mittelwert mit dem gemessenen Bereich und prüfe dann die CPU-Kerne und „Was diesen Mac beansprucht“. Lastmittelwerte beschreiben wartende oder laufende Arbeit, keinen Prozentsatz. Vergleiche sie mit der Kernanzahl des Macs."
           }
         },
         "en" : {
@@ -122172,19 +122172,19 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Comparez la moyenne à la plage observée, puis examinez les cœurs et les principaux processus CPU. Les moyennes de charge décrivent le travail en attente ou en cours, pas un pourcentage. Comparez-les au nombre de cœurs de la machine."
+            "value" : "Comparez la moyenne à la plage observée, puis examinez les cœurs et « Ce qui utilise ce Mac ». Les moyennes de charge décrivent le travail en attente ou en cours, pas un pourcentage. Comparez-les au nombre de cœurs de la machine."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "先比较平均值和观测范围，再检查 CPU 核心及 CPU 占用最高的进程。平均负载表示排队或正在运行的工作量，而不是百分比。请将其与机器的核心数量比较。"
+            "value" : "先比较平均值和观测范围，再检查 CPU 核心及“什么在使用这台 Mac”。平均负载表示排队或正在运行的工作量，而不是百分比。请将其与机器的核心数量比较。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Сравните среднее значение с наблюдаемым диапазоном, затем проверьте ядра CPU и основные процессы CPU. Показатели средней нагрузки отражают объем задач в очереди или в работе, а не проценты. Сравните их с числом ядер компьютера."
+            "value" : "Сравните среднее значение с наблюдаемым диапазоном, затем проверьте ядра CPU и «Что использует этот Mac». Показатели средней нагрузки отражают объем задач в очереди или в работе, а не проценты. Сравните их с числом ядер компьютера."
           }
         }
       }
