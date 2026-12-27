@@ -46,6 +46,11 @@ Notable changes to Mac Performance Monitor. This project follows
 
 ### Fixed
 
+- **GPU use no longer drops to 0% by mistake.** The graphics driver reports use
+  since anything last asked, so with a second monitoring app running a busy GPU
+  could read as idle for a moment. A sudden zero is now checked before it is
+  recorded.
+
 - **Explorer draws a new Mac's history in full.** A Mac that had not been
   recording for the whole visible window was drawn from its coarser averages.
 

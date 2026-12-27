@@ -18,7 +18,34 @@ final class GPUReader {
     private(set) var frequencyTable: GPUFrequencyTable?
     private var recommendedWorkingSet: UInt64?
 
+    private var lastUtilization: Double?
+
+    /// The driver measures use since anyone last asked, so a reading taken a few
+    /// milliseconds after another monitor's says 0% on a busy GPU. A sudden drop
+    /// to zero is therefore asked again before it is believed. An idle GPU pays
+    /// for this once, not on every reading.
     func read() -> GPUSample? {
+        let sample = Self.settled(after: lastUtilization, read: readOnce) {
+            Thread.sleep(forTimeInterval: 0.04)
+        }
+        lastUtilization = sample?.utilization
+        return sample
+    }
+
+    static func settled(
+        after last: Double?, read: () -> GPUSample?, pause: () -> Void
+    ) -> GPUSample? {
+        var sample = read()
+        guard last != 0 else { return sample }
+        for _ in 0..<2 {
+            guard let current = sample, current.utilization == 0 else { return sample }
+            pause()
+            sample = read() ?? current
+        }
+        return sample
+    }
+
+    private func readOnce() -> GPUSample? {
         if !didReadStatics {
             cachedName = Self.chipName()
             frequencyTable = Self.readFrequencyTable()
