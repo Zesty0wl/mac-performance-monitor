@@ -62,7 +62,12 @@ public enum LiveChartGeometry {
         guard bytes > 0, bytes.isFinite else { return 1 }
         var unit = 1.0
         while bytes / unit >= 1024 { unit *= 1024 }
-        if unit > 1, bytes / unit < 4 { unit /= 1024 }
+        if unit > 1, bytes / unit < 2 {
+            // Past 1600 the next round top is 2 of the larger unit, whose
+            // quarters are 512, 1, 1.5 and 2.
+            if bytes / unit * 1024 > 1600 { return 2 * unit }
+            unit /= 1024
+        }
         let value = bytes / unit
         let base = pow(10, floor(log10(value)))
         let rung = binaryLadder.first { $0 >= value / base - 1e-9 } ?? 10

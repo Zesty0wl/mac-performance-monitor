@@ -117,6 +117,9 @@ final class LiveChartGeometryTests: XCTestCase {
         XCTAssertEqual(LiveChartGeometry.binaryNiceCeiling(350 * mb), 400 * mb)
         // Just past a gigabyte the steps stay in megabytes: 1200, not 1.2 GB.
         XCTAssertEqual(LiveChartGeometry.binaryNiceCeiling(1.1 * gb), 1200 * mb)
+        XCTAssertEqual(LiveChartGeometry.binaryNiceCeiling(1.8 * gb), 2 * gb)
+        // Not 4000 MB, whose quarters read 3.9, 2.9 and 2.0 GB and 1000 MB.
+        XCTAssertEqual(LiveChartGeometry.binaryNiceCeiling(3.5 * gb), 4 * gb)
         XCTAssertEqual(LiveChartGeometry.binaryNiceCeiling(5 * gb), 5 * gb)
         XCTAssertEqual(LiveChartGeometry.binaryNiceCeiling(700), 800)
         XCTAssertEqual(LiveChartGeometry.binaryNiceCeiling(0), 1)

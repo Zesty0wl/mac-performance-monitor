@@ -349,6 +349,31 @@ final class RemoteMonitoringTests: XCTestCase {
         explorer.stop()
     }
 
+    func testAShortBreakIsFilledFromWhatTheMacRecorded() async throws {
+        let start = Date()
+        let source = StubSource(rows: [RemoteFixtures.row(at: start - 13, gpu: 10)])
+        let explorer = DataExplorerModel()
+        explorer.refreshInterval = { 0.25 }
+        explorer.start(source: source, identities: [])
+        for _ in 0..<200 where explorer.system.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        source.liveSystem = RemoteFixtures.system(at: start - 12, gpu: 20)
+        explorer.tick()
+        XCTAssertEqual(explorer.system.count, 2)
+        // Out of reach for 12 seconds, in which it saved a row.
+        source.rows = [
+            RemoteFixtures.row(at: start - 13, gpu: 10), RemoteFixtures.row(at: start - 3, gpu: 30),
+        ]
+        source.liveSystem = RemoteFixtures.system(at: start, gpu: 40)
+        for _ in 0..<40 where explorer.system.count < 4 {
+            try await Task.sleep(for: .milliseconds(100))
+            explorer.tick()
+        }
+        XCTAssertEqual(explorer.system.map(\.gpuUtilization), [10, 20, 30, 40])
+        explorer.stop()
+    }
+
     func testAComparedMacThatStopsAnsweringIsNamedUntilItIsBack() async throws {
         let source = StubSource(rows: [RemoteFixtures.row(at: Date() - 1, gpu: 10)])
         let explorer = DataExplorerModel()

@@ -132,6 +132,8 @@ final class DataExplorerModel: ObservableObject {
     /// When saved rows last arrived for each Mac, whatever was in them.
     private var tailAnswered: [String: Date] = [:]
     private var tailFailed = false
+    /// The newest reading that came from memory, not from saved rows.
+    private var lastLive: [String: Date] = [:]
     private var needsRecolour = false
     /// The Mac whose line stands out while the others fade.
     private(set) var highlightedMac: String?
@@ -221,6 +223,7 @@ final class DataExplorerModel: ObservableObject {
         tailInFlight = false
         tailAsked = [:]
         tailAnswered = [:]
+        lastLive = [:]
         tailFailed = false
         cursor.clear()
         clearObservation()
@@ -830,9 +833,14 @@ final class DataExplorerModel: ObservableObject {
         // they would arrive too late to go in. Saved rows can have the same
         // hole, if that Mac was asleep, so one answer is enough.
         let answered = Date().timeIntervalSince(tailAnswered[key] ?? .distantPast) < 10
-        guard missing <= interval * 2.5 || answered else { return false }
+        // Once live, even a short break is a hole: the Mac may have recorded
+        // while it could not be reached.
+        let usual =
+            lastLive[key] == last.date ? max(2.5, refreshInterval() * 4) : interval * 2.5
+        guard missing <= min(usual, interval * 2.5) || answered else { return false }
         guard missing > 0 else { return true }
         rows.append(SystemHistoryPoint(sample: sample))
+        lastLive[key] = sample.timestamp
         // Every reading is kept, or a spike would show and then vanish. After
         // hours of that, saved rows take over.
         liveAppended += 1

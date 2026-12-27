@@ -278,6 +278,15 @@ struct ExplorerBalanceList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Average for each Mac").font(.subheadline.weight(.semibold))
+            // Once, not under every chart.
+            ForEach(explorer.compared.filter { explorer.comparisonProblems[$0.id] != nil }) { mac in
+                Label(
+                    mac.name + ": " + (explorer.comparisonProblems[mac.id] ?? ""),
+                    systemImage: "wifi.slash"
+                )
+                .font(.caption).foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            }
             // The chart being looked at first, so its balance is never below the
             // others.
             ForEach(
@@ -328,7 +337,12 @@ struct ExplorerBalanceList: View {
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Circle().fill(color).frame(width: 7, height: 7)
+                    if explorer.comparisonProblems[share.id] == nil {
+                        Circle().fill(color).frame(width: 7, height: 7)
+                    } else {
+                        Image(systemName: "wifi.slash").font(.caption2).foregroundStyle(.orange)
+                            .accessibilityLabel("Offline")
+                    }
                     Text(share.name).lineLimit(1)
                     Spacer(minLength: 6)
                     if let watts = share.gpuWatts {
@@ -354,10 +368,7 @@ struct ExplorerBalanceList: View {
                     )
                     .font(.caption).foregroundStyle(.orange)
                 }
-                if let problem = explorer.comparisonProblems[share.id] {
-                    Text(problem).font(.caption2).foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if share.average != nil, share.coverage < 0.9 {
+                if share.average != nil, share.coverage < 0.9 {
                     Text(
                         t(
                             "Covers %@ of the visible time",

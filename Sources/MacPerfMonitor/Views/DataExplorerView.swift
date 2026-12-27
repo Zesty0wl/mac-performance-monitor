@@ -600,7 +600,10 @@ struct DataExplorerView: View {
                     }
                 }
                 // The chart the inspector describes is never out of sight.
-                .onChange(of: explorer.selectedLaneID, initial: true) { _, id in
+                .onChange(
+                    of: [explorer.selectedLaneID] + visibleLanes.map(\.id), initial: true
+                ) { _, ids in
+                    let id = ids[0]
                     guard let index = visibleLanes.firstIndex(where: { $0.id == id }) else {
                         return
                     }
@@ -653,7 +656,7 @@ struct DataExplorerView: View {
                     Label(
                         t("Peak %@ off scale", lane.definition.unit.format(peak)),
                         systemImage: "arrow.up.to.line"
-                    ).font(.caption2)
+                    ).font(.caption2).lineLimit(1)
                 }
                 .buttonStyle(.plain).foregroundStyle(.orange)
                 .help("Show full scale")
