@@ -62,7 +62,7 @@ struct DataExplorerView: View {
         .onAppear {
             sampler?.addGPUConsumer()
             sampler?.addProcessConsumer()
-            explorer.start(sampler: sampler, identities: monitor.identities)
+            explorer.start(source: sampler, identities: monitor.identities)
         }
         .onDisappear {
             explorer.stop()

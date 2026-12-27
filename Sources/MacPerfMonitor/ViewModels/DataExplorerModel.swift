@@ -49,7 +49,7 @@ final class DataExplorerModel: ObservableObject {
     private(set) var system: [SystemHistoryPoint] = []
     private(set) var histories: [ExplorerProcessHistory] = []
     private var feeds: [String: TrendFeed] = [:]
-    private weak var sampler: SamplerModel?
+    private weak var source: (any ExplorerSource)?
     private var identities: [ProcessIdentity] = []
     private var generation = 0
     private var searchGeneration = 0
@@ -79,14 +79,21 @@ final class DataExplorerModel: ObservableObject {
     }
 
     var span: TimeInterval { domain.upperBound.timeIntervalSince(domain.lowerBound) }
-    var hasHistory: Bool { sampler?.hasHistory ?? !system.isEmpty }
+    var hasHistory: Bool { source?.hasHistory ?? !system.isEmpty }
     var usesRecordedHistory: Bool {
-        hasHistory && AppComponentsManager.loggingEnabledFromDefaults()
+        hasHistory
+            && (source?.isRecordingHistory ?? AppComponentsManager.loggingEnabledFromDefaults())
+    }
+    private var machineRecordingInterval: TimeInterval {
+        source?.machineRecordingInterval ?? SamplerModel.configuredHighResInterval()
+    }
+    private var processRecordingInterval: TimeInterval {
+        source?.processRecordingInterval ?? SamplerModel.configuredStandardResInterval()
     }
     var definitions: [ExplorerLaneDefinition] { ExplorerMetrics.all }
 
-    func start(sampler: SamplerModel?, identities: [ProcessIdentity]) {
-        self.sampler = sampler
+    func start(source: (any ExplorerSource)?, identities: [ProcessIdentity]) {
+        self.source = source
         active = true
         setSelection(identities, reload: false)
         if followsLive { moveLiveEdge(Date()) }
@@ -155,7 +162,7 @@ final class DataExplorerModel: ObservableObject {
             colors[identity] = (0..<8).first { !used.contains($0) } ?? colors.count % 8
         }
         colors = colors.filter { identities.contains($0.key) }
-        let current = sampler?.displayProcesses ?? []
+        let current = source?.displayProcesses ?? []
         for identity in identities where !selectedProcesses.contains(where: { $0.id == identity }) {
             if let process = current.first(where: { $0.id == identity }) {
                 selectedProcesses.append(ExplorerProcess(sample: process))
@@ -246,7 +253,7 @@ final class DataExplorerModel: ObservableObject {
                     span: duration, minimum: resolution)
                 lane.feed.publish(model, replacingHistory: true)
             }
-            guard active, sampler != nil else { return }
+            guard active, source != nil else { return }
             loading = true
             let request = generation
             let task = DispatchWorkItem { [weak self] in
@@ -282,11 +289,11 @@ final class DataExplorerModel: ObservableObject {
         machineRecord = nil
         observationGeneration += 1
         let request = observationGeneration
-        guard let sampler else { return }
-        if !usesRecordedHistory, let snapshot = sampler.latest,
+        guard let source else { return }
+        if !usesRecordedHistory, let snapshot = source.latest,
             snapshot.system.timestamp <= date,
             date.timeIntervalSince(snapshot.system.timestamp)
-                <= max(60, SamplerModel.configuredStandardResInterval())
+                <= max(60, processRecordingInterval)
         {
             observations = snapshot.processes.map {
                 ExplorerProcessObservation(
@@ -295,7 +302,7 @@ final class DataExplorerModel: ObservableObject {
             return
         }
         inspecting = true
-        sampler.loadExplorerProcessesAt(date) { [weak self] result in
+        source.loadExplorerProcessesAt(date) { [weak self] result in
             guard let self, request == self.observationGeneration, self.active else { return }
             self.inspecting = false
             switch result {
@@ -303,7 +310,7 @@ final class DataExplorerModel: ObservableObject {
             case .failure(let error): self.error = error.localizedDescription
             }
         }
-        sampler.loadExplorerMachineRecordAt(date) { [weak self] result in
+        source.loadExplorerMachineRecordAt(date) { [weak self] result in
             guard let self, request == self.observationGeneration, self.active else { return }
             switch result {
             case .success(let record): self.machineRecord = record
@@ -327,7 +334,7 @@ final class DataExplorerModel: ObservableObject {
 
     func stepCursor(_ direction: Double) {
         let step = max(
-            1, system.map(\.bucketDuration).max() ?? 0, SamplerModel.configuredHighResInterval())
+            1, system.map(\.bucketDuration).max() ?? 0, machineRecordingInterval)
         let current = cursor.date ?? domain.upperBound
         let dates = system.map(\.date) + histories.flatMap { $0.points.map(\.date) }
         let next =
@@ -340,14 +347,14 @@ final class DataExplorerModel: ObservableObject {
     func refresh() {
         scrollZoomTask?.cancel()
         scrollZoomTask = nil
-        guard active, let sampler else { return }
+        guard active, let source else { return }
         generation += 1
         let request = generation
         let requestedDomain = domain
         let ids = identities
         loading = true
         error = nil
-        sampler.loadExplorerWindow(domain: requestedDomain, identities: ids) { [weak self] result in
+        source.loadExplorerWindow(domain: requestedDomain, identities: ids) { [weak self] result in
             guard let self, self.active, request == self.generation else { return }
             self.loading = false
             switch result {
@@ -389,15 +396,15 @@ final class DataExplorerModel: ObservableObject {
         searchGeneration += 1
         let request = searchGeneration
         let task = DispatchWorkItem { [weak self] in
-            guard let self, self.active, let sampler = self.sampler else { return }
-            sampler.searchExplorerProcesses(domain: self.domain, query: self.processQuery) {
+            guard let self, self.active, let source = self.source else { return }
+            source.searchExplorerProcesses(domain: self.domain, query: self.processQuery) {
                 [weak self] result in
                 guard let self, self.active, request == self.searchGeneration else { return }
                 switch result {
                 case .success(let rows):
                     var merged = rows
                     if self.followsLive {
-                        let live = sampler.displayProcesses.filter { sample in
+                        let live = source.displayProcesses.filter { sample in
                             self.processQuery.isEmpty
                                 || sample.labeledName.localizedCaseInsensitiveContains(
                                     self.processQuery)
@@ -433,13 +440,13 @@ final class DataExplorerModel: ObservableObject {
     }
 
     private func appendRecordedTail() {
-        guard !loading, !tailInFlight, let sampler else { return }
+        guard !loading, !tailInFlight, let source else { return }
         tailInFlight = true
         let request = generation
         let end = domain.upperBound
         let start = max(
             domain.lowerBound, (system.last?.date ?? domain.lowerBound).addingTimeInterval(-120))
-        sampler.loadExplorerWindow(domain: start...end, identities: identities) {
+        source.loadExplorerWindow(domain: start...end, identities: identities) {
             [weak self] result in
             guard let self else { return }
             self.tailInFlight = false
@@ -526,12 +533,12 @@ final class DataExplorerModel: ObservableObject {
     }
 
     private func appendLive() {
-        guard let sampler else { return }
-        if let sample = sampler.liveSystem, sample.timestamp > (system.last?.date ?? .distantPast) {
+        guard let source else { return }
+        if let sample = source.liveSystem, sample.timestamp > (system.last?.date ?? .distantPast) {
             system.append(SystemHistoryPoint(sample: sample))
         }
         system.removeAll { $0.date < domain.lowerBound }
-        for sample in sampler.latest?.processes ?? [] where identities.contains(sample.id) {
+        for sample in source.latest?.processes ?? [] where identities.contains(sample.id) {
             if let index = histories.firstIndex(where: { $0.process.id == sample.id }) {
                 if sample.timestamp > (histories[index].points.last?.date ?? .distantPast) {
                     var point = ExplorerProcessPoint(sample: sample)
@@ -568,8 +575,8 @@ final class DataExplorerModel: ObservableObject {
         let domain = domain
         let colors = Dictionary(uniqueKeysWithValues: identities.map { ($0, color(for: $0)) })
         let fullScale = fullScaleLaneIDs
-        let highResolution = SamplerModel.configuredHighResInterval()
-        let standardResolution = SamplerModel.configuredStandardResInterval()
+        let highResolution = machineRecordingInterval
+        let standardResolution = processRecordingInterval
         let publish: @MainActor ([(ExplorerLaneDefinition, TrendModel)]) -> Void = {
             [weak self] models in
             guard let self, request == self.preparationGeneration else { return }

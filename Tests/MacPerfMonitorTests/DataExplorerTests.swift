@@ -179,7 +179,7 @@ final class DataExplorerTests: XCTestCase {
 
     func testPinningAnInstantStopsTheLiveWindowFromMoving() {
         let model = DataExplorerModel()
-        model.start(sampler: nil, identities: [])
+        model.start(source: nil, identities: [])
         let time = model.domain.upperBound.addingTimeInterval(-100)
         model.inspect(time)
         let frozen = model.domain
@@ -191,6 +191,48 @@ final class DataExplorerTests: XCTestCase {
         XCTAssertTrue(model.followsLive)
         XCTAssertNil(model.cursor.date)
         model.stop()
+    }
+
+    func testExplorerUsesItsSourceForDataAndRecordingSettings() async throws {
+        let now = Date()
+        func data(cpu: Double) -> ExplorerWindowData {
+            ExplorerWindowData(
+                domain: now.addingTimeInterval(-300)...now, granularity: .raw,
+                system: [-60.0, -30].map {
+                    SystemHistoryPoint(
+                        date: now.addingTimeInterval($0), pressurePercent: 10, appMemory: 0,
+                        wired: 0, compressed: 0, cachedFiles: 0, swapUsed: 0, cpuLoad: cpu)
+                }, processes: [])
+        }
+        // Neither interval is this Mac's default.
+        let first = FakeExplorerSource(window: data(cpu: 0.2), machineInterval: 30)
+        let second = FakeExplorerSource(window: data(cpu: 0.7), machineInterval: 2)
+        let model = DataExplorerModel(now: now)
+
+        model.start(source: first, identities: [])
+        XCTAssertTrue(model.loading)
+        // A slow reply from the Mac viewed before must not replace the new one's data.
+        model.stop()
+        model.start(source: second, identities: [])
+        first.reply()
+        XCTAssertTrue(model.system.isEmpty)
+        second.reply()
+        XCTAssertEqual(model.system.map(\.cpuLoad), [0.7, 0.7])
+        try await waitForCharts(model)
+        XCTAssertEqual(model.lanes.first?.feed.model.gapThreshold, 15)
+
+        model.stop()
+        model.start(source: first, identities: [])
+        first.reply()
+        XCTAssertEqual(model.system.map(\.cpuLoad), [0.2, 0.2])
+        try await waitForCharts(model)
+        XCTAssertEqual(model.lanes.first?.feed.model.gapThreshold, 90)
+        model.stop()
+    }
+
+    private func waitForCharts(_ model: DataExplorerModel) async throws {
+        for _ in 0..<200 where model.preparing { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(model.preparing)
     }
 
     func testHistoricalNavigationKeepsItsAnchorAndZoomsAroundCursor() {
@@ -662,4 +704,47 @@ final class DataExplorerTests: XCTestCase {
         for child in view.subviews { result += descendants(child) }
         return result
     }
+}
+
+/// A Mac that answers only when told to, so replies can arrive late.
+@MainActor
+private final class FakeExplorerSource: ExplorerSource {
+    let window: ExplorerWindowData
+    let machineRecordingInterval: TimeInterval
+    let processRecordingInterval: TimeInterval = 60
+    let hasHistory = true
+    let isRecordingHistory = true
+    let liveSystem: SystemSample? = nil
+    let latest: Sampler.Snapshot? = nil
+    let displayProcesses: [ProcessSample] = []
+    private var pending: [(Result<ExplorerWindowData, Error>) -> Void] = []
+
+    init(window: ExplorerWindowData, machineInterval: TimeInterval) {
+        self.window = window
+        machineRecordingInterval = machineInterval
+    }
+
+    func reply() {
+        let waiting = pending
+        pending = []
+        for completion in waiting { completion(.success(window)) }
+    }
+
+    func loadExplorerWindow(
+        domain: ClosedRange<Date>, identities: [ProcessIdentity],
+        completion: @escaping (Result<ExplorerWindowData, Error>) -> Void
+    ) { pending.append(completion) }
+
+    func searchExplorerProcesses(
+        domain: ClosedRange<Date>, query: String,
+        completion: @escaping (Result<[ExplorerProcess], Error>) -> Void
+    ) { completion(.success([])) }
+
+    func loadExplorerProcessesAt(
+        _ date: Date, completion: @escaping (Result<[ExplorerProcessObservation], Error>) -> Void
+    ) { completion(.success([])) }
+
+    func loadExplorerMachineRecordAt(
+        _ date: Date, completion: @escaping (Result<ExplorerMachineRecord?, Error>) -> Void
+    ) { completion(.success(nil)) }
 }
