@@ -1,5 +1,22 @@
 # Release Checklist
 
+## Screenshot Refresh (27 December 2026)
+
+Dashboard, Explorer, Hardware and Ports were retaken for 2.10.0 on a Mac Studio
+with Apple M1 Ultra, macOS 27.2.1. The app was built from the 2.10.0 source with
+one local line that forces dark mode, under the separate test identity, so its
+window matches the other images. The size, privacy and recognition rules below
+apply. All readings are real.
+
+| Image | Content |
+| --- | --- |
+| [Dashboard](images/dashboard.png) | 1 hour range, apps by memory. |
+| [Explorer](images/explorer.png) | Comparing this Mac with a paired Mac, 10 minutes. The paired Mac's name is covered. |
+| [Hardware](images/hardware.png) | A real low disk space warning, with the volume name covered. |
+| [Ports](images/ports.png) | USB-C port with a hub. |
+
+The images below that are not in this table are still current.
+
 ## Screenshot Refresh (11 November 2026)
 
 Every README and website screenshot was retaken from build 314 (2.7.0 plus

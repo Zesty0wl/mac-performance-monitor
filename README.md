@@ -26,41 +26,38 @@ open when needed. The menu bar and history recorder have separate switches.
 Free and open source. No usage telemetry. Recorded samples stay on your Mac
 unless you share them with another Mac you pair.
 
-[2.8 release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) ·
+[2.10 release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) ·
 [Documentation](docs/README.md)
 
-[![Explorer lining up memory pressure with the CPU and memory of the processes behind it](docs/images/explorer.png)](docs/images/explorer.png)
+[![Explorer comparing two Macs on the same charts, with an average for each](docs/images/explorer.png)](docs/images/explorer.png)
 
-## New In 2.8
+## New In 2.10
 
-The Processes tab can now control and look inside a process, interpreters say
-what they are running, and the app warns you before the startup disk fills up.
+- **See your other Macs:** pair the Macs on your local network and Explorer
+  shows their live readings, history and warnings, or compares up to eight on
+  the same charts. Off until you turn it on, read-only and encrypted.
+  [Remote monitoring guide](docs/remote-monitoring.md)
 
-- **Tell one Python from another:** interpreters show what they are running,
-  such as `python3 · train.py`, `node · tsc` or `uv · train.py`, wherever a
-  process is named. Groups can match it with a **Script or tool** rule.
-  Contributed by @georgeharker.
+- **A Dashboard for the whole Mac:** one line says whether the Mac is running
+  normally or what is wrong, with a card for each part and a list of the apps
+  using it.
 
-- **Control a process:** right-click to Quit, Suspend and Resume, change its
-  Priority, or Force Quit it with everything it started. **Threads** shows
-  which thread is busy.
+- **A clearer Explorer:** each chart shows its newest value, and a click lists
+  the processes that were busiest at that moment.
 
-- **Find who has it open:** Processes > Find Open File or Port shows which
-  process holds a file, a disk or a port. Click any window to select the
-  process that owns it, and see what started each process.
+- **A clearer Hardware page:** low disk space, battery service and port faults
+  come first, serial numbers stay covered, and Command-F searches.
 
-- **Low disk space:** an alert when the startup disk has less than 10% left
-  (adjustable), and an optional **Free Space** read-out in the menu bar.
-
-See the [release notes](RELEASE_NOTES.md) for requirements and the
-[changelog](CHANGELOG.md) for every change.
+[All changes](CHANGELOG.md#2100---2026-12-27)
 
 ## Recent Releases
 
-- **2.10:** Explorer can show and compare other Macs on your local network. The
-  Dashboard covers the whole Mac, says what is wrong when something is, and
-  lists the apps using it. The Hardware page puts problems first and covers
-  serial numbers. [Details](CHANGELOG.md#2100---2026-12-27)
+- **2.9:** the Dock icon can show a live trend of one metric.
+  [Details](CHANGELOG.md#290---2026-12-07)
+
+- **2.8:** the Processes tab can control and look inside a process, and
+  interpreters say what they are running.
+  [Details](CHANGELOG.md#280---2026-11-15)
 
 - **2.7:** the GPU tab's Device panel shows the GPU's clock and what limits
   it, its work mix, memory limit and health. Update checks no longer open a
@@ -228,8 +225,8 @@ before sharing trace files, reports, or screenshots.
 
 ## Screenshots
 
-Every screenshot shows real readings from one MacBook Pro (M3 Pro) running
-the app, with no sample data. Hostnames, network and hardware addresses,
+Every screenshot shows real readings from a MacBook Pro (M3 Pro) or a Mac
+Studio (M1 Ultra) running the app, with no sample data. Hostnames, network and hardware addresses,
 serial numbers, and personal device and volume names are covered with grey
 boxes. Capture details are in the [release checklist](docs/release-checklist.md).
 
@@ -292,6 +289,13 @@ A card for each drive with free space, connection, and live reads and writes,
 beside the internal drive's health.
 
 ![Disk page with drive cards, read and write charts, and drive health](docs/images/disk.png)
+
+### Hardware
+
+Anything that needs attention comes first, then the Mac, its chip and what is
+connected to each port.
+
+![Hardware overview with a low disk space warning, the Mac, its chip and its ports](docs/images/hardware.png)
 
 ### Hardware Ports
 
