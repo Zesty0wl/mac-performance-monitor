@@ -46,6 +46,9 @@ Published packages and Homebrew follow public releases, not every source change.
 
 ## Preview And Plans
 
+- [Remote monitoring](remote-monitoring-design.md) proposes viewing other Macs on
+  the local network in Explorer. Nothing in it is built.
+
 - [AI integration PRD](ai-integration-prd.md) describes the full target for
   Siri and on-device answers. Its [generative preview](ai-integration-prd.md#generative-preview)
   section records the opt-in implementation on main, its limits, and
