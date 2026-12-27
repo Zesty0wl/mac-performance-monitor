@@ -90,6 +90,8 @@ private struct GeneralSettingsView: View {
             } header: {
                 Text("Updates")
             }
+            // A build with its own bundle identifier has no update feed.
+            .disabled(!AppIdentity.isOfficial)
 
             Section {
                 Picker("Language", selection: $languageManager.language) {

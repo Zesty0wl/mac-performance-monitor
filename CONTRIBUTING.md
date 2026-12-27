@@ -26,6 +26,50 @@ one is available. `--developer-id` makes a real identity mandatory. Ad-hoc
 builds cannot use the privileged helper; use compatible app/helper signatures
 for full-coverage and performance tests.
 
+## Your own build
+
+To run your own version with a working helper, sign it with your own certificate
+and give it your own bundle identifier:
+
+```sh
+Scripts/run.sh --bundle-id com.example.macperfmonitor --developer-id
+```
+
+Replace `com.example` with a domain or name of yours. An Apple Development
+certificate is enough; add your Apple Account in Xcode > Settings > Accounts to
+get one. Then turn on Full Coverage in Settings > Advanced and approve the
+helper when macOS asks.
+
+Use the same identifier every time. The build has its own helper, settings and
+recorded history, so it can sit beside an installed release. In Login Items it
+is called "Mac Performance Monitor (own build)". It differs from a release in
+these ways:
+
+- It does not check for updates. An official update would replace it with an app
+  signed by another team.
+
+- `macperfmonitor://` links may open either build when both are installed.
+
+- `Scripts/install.sh`, `sign.sh` and `deploy.sh` refuse to build it. They make
+  official releases only.
+
+Do not sign with your own certificate and keep the official identifier. macOS
+ties a registered helper to the team that registered it, so the helper stops
+starting when builds from two teams replace each other. If that has happened,
+turn Full Coverage off and on again in the build you want to keep.
+
+To remove your build, quit it, then unregister its helper and login item:
+
+```sh
+"build/Mac Performance Monitor.app/Contents/MacOS/Mac Performance Monitor" --uninstall
+```
+
+Then delete the app and the folder named after your identifier in
+`~/Library/Application Support`. The uninstaller script removes the official
+release only.
+
+## Tests
+
 The test suite has three targets:
 
 - `MacPerfMonitorCoreTests`: readers, sampling, analysis, storage, and retention.

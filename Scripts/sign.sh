@@ -12,12 +12,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Releases always carry the official identity. A private build uses run.sh.
+if [[ -n "${MACPERF_BUNDLE_ID:-}" ]]; then
+  echo "error: MACPERF_BUNDLE_ID is set. It is only for Scripts/run.sh; unset it." >&2
+  exit 1
+fi
+
 APP="build/Mac Performance Monitor.app"
 ENTITLEMENTS="Resources/MacPerfMonitor.entitlements"
 IDENTITY="${DEVELOPER_ID_APP:-Developer ID Application: YOUR NAME (TEAMID)}"
 
 if [[ ! -d "$APP" ]]; then
   echo "error: $APP not found. Run Scripts/bundle.sh first." >&2
+  exit 1
+fi
+
+if [[ "$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")" != "uk.co.bzwrd.macperfmonitor" ]]; then
+  echo "error: $APP is a private build (run.sh --bundle-id), not a release. Rebuild it." >&2
   exit 1
 fi
 

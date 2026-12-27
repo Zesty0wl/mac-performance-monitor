@@ -1,20 +1,22 @@
 import Foundation
+import MacPerfMonitorCore
 
 /// Stable identifiers shared by the app and the privileged helper. Centralised
 /// here so the LaunchDaemon plist, the Mach service, the SMAppService
-/// registration, and the code-signing checks can never drift apart.
+/// registration, and the code-signing checks can never drift apart. The values
+/// are compiled in (`AppIdentity`).
 public enum HelperConstants {
     /// Reverse-DNS label used for the LaunchDaemon, its Mach service name, and
     /// (with the `.plist` suffix) the SMAppService registration plist.
-    public static let machServiceName = "uk.co.bzwrd.macperfmonitor.helper"
+    public static let machServiceName = AppIdentity.helperIdentifier
 
     /// File name of the LaunchDaemon property list bundled under
     /// `Contents/Library/LaunchDaemons/`, passed to `SMAppService.daemon`.
-    public static let daemonPlistName = "uk.co.bzwrd.macperfmonitor.helper.plist"
+    public static let daemonPlistName = AppIdentity.helperPlistName
 
     /// Bundle identifier of the app, pinned by the helper when it validates a
     /// connecting client.
-    public static let appBundleIdentifier = "uk.co.bzwrd.macperfmonitor"
+    public static let appBundleIdentifier = AppIdentity.bundleIdentifier
 
     /// The only signals the root helper will deliver: quit, force quit,
     /// suspend and resume.

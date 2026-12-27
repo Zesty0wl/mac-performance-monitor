@@ -6,6 +6,13 @@ Notable changes to Mac Performance Monitor. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- **Your own build can have its own identity.** `Scripts/run.sh --bundle-id`
+  builds the app under your bundle identifier, with its own privileged helper,
+  settings and history, so it works beside an installed release. See "Your own
+  build" in CONTRIBUTING.md. Releases are unchanged.
+
 ## [2.9.0] - 2026-12-07
 
 ### Added

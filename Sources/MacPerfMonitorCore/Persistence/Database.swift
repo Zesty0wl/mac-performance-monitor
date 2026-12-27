@@ -5,13 +5,15 @@ import GRDB
 /// shared `DatabasePool`.
 public enum MacPerfMonitorDatabase {
     /// Default on-disk location: ~/Library/Application Support/MacPerformanceMonitor/macperfmonitor.sqlite
+    /// (a build with its own bundle identifier uses that as the folder name).
     public static func defaultURL() -> URL {
         let base =
             FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         // Full product name to share one Application Support directory with the
         // licensing layer (LicensePaths also uses "MacPerformanceMonitor").
-        let dir = base.appendingPathComponent("MacPerformanceMonitor", isDirectory: true)
+        let dir = base.appendingPathComponent(
+            AppIdentity.supportDirectoryName, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("macperfmonitor.sqlite")
     }

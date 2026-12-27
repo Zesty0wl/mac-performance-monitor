@@ -17,7 +17,8 @@ set -euo pipefail
 
 APP="$1"
 HELPER="$APP/Contents/MacOS/MacPerfMonitorHelper"
-PLIST="$APP/Contents/Library/LaunchDaemons/uk.co.bzwrd.macperfmonitor.helper.plist"
+APP_ID="$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")"
+PLIST="$APP/Contents/Library/LaunchDaemons/$APP_ID.helper.plist"
 [[ -f "$HELPER" && -f "$PLIST" ]] || exit 0
 
 TEAM="$(codesign -dvvv "$HELPER" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
@@ -26,6 +27,6 @@ if [[ -z "$TEAM" || "$TEAM" == "not set" ]]; then
   exit 0
 fi
 plutil -replace SpawnConstraint -json \
-  "{\"team-identifier\":\"$TEAM\",\"signing-identifier\":\"uk.co.bzwrd.macperfmonitor.helper\"}" \
+  "{\"team-identifier\":\"$TEAM\",\"signing-identifier\":\"$APP_ID.helper\"}" \
   "$PLIST"
 echo "==> Helper launch constrained to team $TEAM"

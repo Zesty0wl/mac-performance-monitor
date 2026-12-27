@@ -13,6 +13,14 @@
 #define P_TRANSLATED 0x00020000
 #endif
 
+#ifndef MACPERF_BUNDLE_ID
+#define MACPERF_BUNDLE_ID "uk.co.bzwrd.macperfmonitor"
+#endif
+
+const char *cmacperfmonitor_app_id(void) { return MACPERF_BUNDLE_ID; }
+const char *cmacperfmonitor_helper_id(void) { return MACPERF_BUNDLE_ID ".helper"; }
+const char *cmacperfmonitor_helper_plist(void) { return MACPERF_BUNDLE_ID ".helper.plist"; }
+
 int cmacperfmonitor_is_translated(pid_t pid) {
     int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, (int)pid };
     struct kinfo_proc info;

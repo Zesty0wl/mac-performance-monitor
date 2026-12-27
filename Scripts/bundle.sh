@@ -59,6 +59,34 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$EXECUTABLE_NAME"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
+# --- Identity ---------------------------------------------------------------
+# MACPERF_BUNDLE_ID (set by run.sh --bundle-id) gives a private build its own
+# identity, compiled in by Package.swift. Releases leave it unset.
+OFFICIAL_ID="uk.co.bzwrd.macperfmonitor"
+APP_ID="${MACPERF_BUNDLE_ID:-$OFFICIAL_ID}"
+# The app and helper must have been compiled with the identity they are about to
+# be bundled and signed under, or the helper would refuse the app. Look for the
+# helper's name: the official app identifier alone is in every build (logging).
+for product in MacPerfMonitor MacPerfMonitorHelper; do
+  [[ -x "$BIN_DIR/$product" ]] || continue
+  if ! strings -a "$BIN_DIR/$product" | grep -xF "$APP_ID.helper" >/dev/null; then
+    echo "error: $product was not built for $APP_ID. Run Scripts/build.sh with the" >&2
+    echo "       same MACPERF_BUNDLE_ID as this script." >&2
+    exit 1
+  fi
+done
+if [[ "$APP_ID" != "$OFFICIAL_ID" ]]; then
+  PLIST="$APP/Contents/Info.plist"
+  plutil -replace CFBundleIdentifier -string "$APP_ID" "$PLIST"
+  plutil -replace CFBundleDisplayName -string "$APP_NAME (own build)" "$PLIST"
+  # No official updates: one would replace this build with another identity.
+  plutil -remove SUFeedURL "$PLIST"
+  plutil -replace SUEnableAutomaticChecks -bool false "$PLIST"
+  # Leave trace files to an installed official build.
+  plutil -replace CFBundleDocumentTypes.0.LSHandlerRank -string Alternate "$PLIST"
+  echo "==> Own build: $APP_ID"
+fi
+
 case "$CONFIG" in
   debug) INTENTS_CONFIG="Debug" ;;
   release) INTENTS_CONFIG="Release" ;;
@@ -113,8 +141,9 @@ HELPER_BIN="$BIN_DIR/MacPerfMonitorHelper"
 if [[ -x "$HELPER_BIN" ]]; then
   cp "$HELPER_BIN" "$APP/Contents/MacOS/MacPerfMonitorHelper"
   mkdir -p "$APP/Contents/Library/LaunchDaemons"
-  cp Resources/MacPerfMonitorHelperDaemon.plist \
-    "$APP/Contents/Library/LaunchDaemons/uk.co.bzwrd.macperfmonitor.helper.plist"
+  # The label, Mach service and associated app all derive from the identity.
+  sed "s/uk\.co\.bzwrd\.macperfmonitor/$APP_ID/g" Resources/MacPerfMonitorHelperDaemon.plist \
+    > "$APP/Contents/Library/LaunchDaemons/$APP_ID.helper.plist"
   echo "Bundled privileged helper + LaunchDaemon plist"
 else
   echo "warning: $HELPER_BIN not found; bundling without the privileged helper" >&2

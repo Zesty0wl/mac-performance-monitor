@@ -17,6 +17,14 @@
 #include <unistd.h>
 #include <stdint.h>
 
+/// The app's bundle identifier, the helper's launchd label and code identifier,
+/// and the file name of the helper's LaunchDaemon plist. Compile-time constants
+/// (see MACPERF_BUNDLE_ID in Package.swift): the root helper pins its clients to
+/// them, so they are never read from a file, a setting or the environment.
+const char *cmacperfmonitor_app_id(void);
+const char *cmacperfmonitor_helper_id(void);
+const char *cmacperfmonitor_helper_plist(void);
+
 /// Detect whether a process is running translated under Rosetta 2.
 ///
 /// Returns 1 if translated, 0 if native, -1 on error (process gone or not

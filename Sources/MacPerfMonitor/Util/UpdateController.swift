@@ -89,9 +89,12 @@ final class UpdateController: NSObject, ObservableObject, SPUUpdaterDelegate,
         // startingUpdater: true starts the updater immediately, which begins the
         // scheduled background checks. Self as both delegates: the updater one
         // for the pre-install hook and quiet installs, the user-driver one for
-        // gentle reminders.
+        // gentle reminders. A build with its own bundle identifier has no feed
+        // (Scripts/bundle.sh removes it), because an official update would
+        // replace it with an app of another identity, so it never starts.
         controller = SPUStandardUpdaterController(
-            startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
+            startingUpdater: AppIdentity.isOfficial, updaterDelegate: self, userDriverDelegate: self
+        )
 
         // Mirror Sparkle's own state into published properties so SwiftUI can
         // follow it (all KVO-observable on the updater).

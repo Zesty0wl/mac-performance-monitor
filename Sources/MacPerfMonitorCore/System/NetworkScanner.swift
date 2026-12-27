@@ -936,7 +936,7 @@ private actor NetworkVendorDatabase {
         let base =
             FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        return base.appendingPathComponent("uk.co.bzwrd.macperfmonitor", isDirectory: true)
+        return base.appendingPathComponent(AppIdentity.bundleIdentifier, isDirectory: true)
     }
 
     private static let fallbackEntries: [String: String] = [

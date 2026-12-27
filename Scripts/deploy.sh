@@ -47,6 +47,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Releases always carry the official identity. A private build uses run.sh.
+if [[ -n "${MACPERF_BUNDLE_ID:-}" ]]; then
+  echo "error: MACPERF_BUNDLE_ID is set. It is only for Scripts/run.sh; unset it." >&2
+  exit 1
+fi
+
 # ---- configuration ---------------------------------------------------------
 APP_NAME="Mac Performance Monitor"
 APP="build/$APP_NAME.app"

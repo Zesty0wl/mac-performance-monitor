@@ -442,9 +442,10 @@ extension Notification.Name {
     /// Posted between processes by a second copy that found this one already
     /// running, before it exits. The running instance opens its main window, so
     /// launching the app again surfaces it even with no menu bar item and no
-    /// Dock icon. Distributed, because the two are separate processes.
+    /// Dock icon. Distributed, because the two are separate processes, and
+    /// named for this build so it never opens another build's window.
     static let macperfmonitorShowMainWindowFromLaunch = Notification.Name(
-        "uk.co.bzwrd.macperfmonitor.showMainWindowFromLaunch")
+        "\(AppIdentity.bundleIdentifier).showMainWindowFromLaunch")
 
     /// Posted to surface the first-run education flow (on first launch, or from
     /// the menu's "How MacPerfMonitor works…" action).

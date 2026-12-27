@@ -1,5 +1,22 @@
 // swift-tools-version: 6.0
+import Foundation
 import PackageDescription
+
+// The app's bundle identifier, fixed when the code is compiled. The app, the
+// root helper and `mpm` all take it from here (`AppIdentity`). Someone building
+// their own version sets MACPERF_BUNDLE_ID, normally through
+// `Scripts/run.sh --bundle-id`; releases never do. It ends up in code signing
+// requirements, so only plain reverse-DNS characters are accepted.
+var identitySettings: [CSetting] = []
+if let bundleID = Context.environment["MACPERF_BUNDLE_ID"], !bundleID.isEmpty {
+    let plain = #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#
+    guard bundleID.range(of: plain, options: .regularExpression) != nil,
+        !bundleID.contains("\n")
+    else {
+        fatalError("MACPERF_BUNDLE_ID must look like com.example.macperfmonitor")
+    }
+    identitySettings = [.define("MACPERF_BUNDLE_ID", to: "\"\(bundleID)\"")]
+}
 
 let package = Package(
     name: "MacPerfMonitor",
@@ -21,7 +38,8 @@ let package = Package(
         // Thin C shim exposing libproc / mach / sysctl headers and a couple of
         // helpers (Rosetta detection, rusage_info_v6) that are awkward from Swift.
         .target(
-            name: "CMacPerfMonitor"
+            name: "CMacPerfMonitor",
+            cSettings: identitySettings
         ),
 
         // The whole data layer: system readers, models, sampling, persistence,
