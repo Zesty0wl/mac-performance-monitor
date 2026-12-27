@@ -1158,6 +1158,10 @@ final class DataExplorerModel: ObservableObject {
                     min(
                         previous.lowerBound, next.lowerBound)...max(
                         previous.upperBound, next.upperBound)
+                // Two round axes together can have quarters that are not.
+                if case .celsius = definition.unit {
+                    model.yDomain = model.yDomain.map(Self.roundTemperatures)
+                }
             }
             feed.publish(model, replacingHistory: replacing)
             feeds[definition.id] = feed

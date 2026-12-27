@@ -50,13 +50,13 @@ struct DataExplorerView: View {
                         chartWorkspace
                         if explorer.showsInspector, geometry.size.width < 1100 {
                             Divider()
-                            inspector.frame(height: 210)
+                            inspector(isWide: true).frame(height: 210)
                         }
                     }
                     .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                     if explorer.showsInspector, geometry.size.width >= 1100 {
                         Divider()
-                        inspector.frame(width: 300)
+                        inspector(isWide: false).frame(width: 300)
                     }
                 }
             }
@@ -735,7 +735,7 @@ struct DataExplorerView: View {
         }
     }
 
-    private var inspector: some View {
+    private func inspector(isWide: Bool) -> some View {
         VStack(spacing: 0) {
             if !explorer.isComparing {
                 Picker("Inspector", selection: $inspectorPane) {
@@ -748,7 +748,7 @@ struct DataExplorerView: View {
             if inspectorPane == 0 {
                 ExplorerValueInspector(
                     explorer: explorer, monitor: monitor, cursor: explorer.cursor,
-                    openMac: openAlone
+                    isWide: isWide, openMac: openAlone
                 ) { inspectorPane = 1 }
             } else if inspectorPane == 1 {
                 processInspector
@@ -1025,6 +1025,8 @@ private struct ExplorerValueInspector: View {
     @ObservedObject var explorer: DataExplorerModel
     let monitor: MonitorSelection
     let cursor: ExplorerCursor
+    /// Under the charts, where two columns fit.
+    let isWide: Bool
     let openMac: (String) -> Void
     let showProcesses: () -> Void
 
@@ -1051,12 +1053,12 @@ private struct ExplorerValueInspector: View {
                 let selected =
                     lanes.first(where: { $0.id == explorer.selectedLaneID }) ?? lanes.first
                 if explorer.isComparing {
-                    // Side by side when the inspector sits under the charts.
-                    ViewThatFits(in: .horizontal) {
+                    if isWide {
                         HStack(alignment: .top, spacing: 24) {
-                            comparison(selected).frame(minWidth: 270, maxWidth: .infinity)
+                            comparison(selected).frame(maxWidth: .infinity)
                         }
-                        VStack(alignment: .leading, spacing: 14) { comparison(selected) }
+                    } else {
+                        comparison(selected)
                     }
                 } else {
                     ExplorerCursorValues(
@@ -1134,6 +1136,7 @@ private struct Wrapped: Layout {
         var x: CGFloat = 0
         var y: CGFloat = 0
         var line: CGFloat = 0
+        var used: CGFloat = 0
         for item in items {
             let size = item.sizeThatFits(.unspecified)
             if x > 0, x + size.width > width {
@@ -1142,10 +1145,11 @@ private struct Wrapped: Layout {
                 line = 0
             }
             points.append(CGPoint(x: x, y: y))
+            used = max(used, x + size.width)
             x += size.width + spacing
             line = max(line, size.height)
         }
-        return (points, CGSize(width: width, height: y + line))
+        return (points, CGSize(width: used, height: y + line))
     }
 
     func sizeThatFits(
@@ -1176,11 +1180,15 @@ private struct ExplorerLaneValues: View {
 
     var body: some View {
         if showsNames {
-            // Names give way before values do.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { values(names: { $0 }) }
-                HStack(spacing: 12) { values(names: Self.short) }
-                Wrapped(spacing: 12) { values(names: Self.short, distinct: true) }
+            // Chosen by length, not by trying each to see which fits: this is
+            // laid out again for every reading of every chart.
+            let names = lane.feed.model.series.map(\.name)
+            Wrapped(spacing: 12) {
+                if names.reduce(0, { $0 + $1.count }) <= 44 {
+                    values(names: { $0 })
+                } else {
+                    values(names: Self.short, distinct: names.count > 3)
+                }
             }
         } else {
             values(names: { _ in nil })
