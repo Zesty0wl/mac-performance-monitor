@@ -98,7 +98,7 @@ extension RemoteReply {
 
 extension Date {
     /// Finite and between 1970 and 3000, so arithmetic on it is safe.
-    var isPlausible: Bool {
+    public var isPlausible: Bool {
         let seconds = timeIntervalSince1970
         return seconds.isFinite && (0...32_503_680_000).contains(seconds)
     }

@@ -103,30 +103,27 @@ public struct PairingCode: Equatable, Sendable {
     }
 }
 
-/// The one code a shared Mac may have open. It ends when it is used, when it
-/// expires, or after a few wrong answers.
+/// The one code a shared Mac may have open. It ends when it is used or when it
+/// expires. Wrong answers do not end it, or anyone on the network could end
+/// every code as it is made; the secret is too long to guess, and the host
+/// limits how often an address may connect.
 struct PairingSession {
-    /// The secret cannot be guessed, so this only bounds the work. A low
-    /// number would let anyone on the network end every code as it is made.
-    static let maximumFailures = 100
     let code: PairingCode
     let expires: Date
-    private(set) var failures = 0
 
     init(code: PairingCode, now: Date = Date()) {
         self.code = code
         expires = now.addingTimeInterval(PairingCode.lifetime)
     }
 
-    func isOpen(at now: Date) -> Bool { now < expires && failures < Self.maximumFailures }
+    func isOpen(at now: Date) -> Bool { now < expires }
 
-    mutating func accepts(proof: Data, viewer: Fingerprint, at now: Date) -> Bool {
+    func accepts(proof: Data, viewer: Fingerprint, at now: Date) -> Bool {
         guard isOpen(at: now) else { return false }
         let expected = PairingCode.proof(
             secret: code.secret, host: code.fingerprint, viewer: viewer)
         var difference = UInt8(proof.count == expected.count ? 0 : 1)
         for (a, b) in zip(proof, expected) { difference |= a ^ b }
-        if difference != 0 { failures += 1 }
         return difference == 0
     }
 }

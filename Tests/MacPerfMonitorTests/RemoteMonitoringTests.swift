@@ -299,6 +299,27 @@ final class RemoteMonitoringTests: XCTestCase {
         }
     }
 
+    func testANewerQuestionReplacesOneThatWasNotSent() async throws {
+        let queue = ReadQueue()
+        let log = Box<[String]>([])
+        func ask(_ kind: ReadQueue.Kind, _ name: String) {
+            queue.add(kind) {
+                log.value.append("dropped \(name)")
+            } run: {
+                log.value.append(name)
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        ask(.window, "one")
+        await Task.yield()
+        for _ in 0..<100 where log.value.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+        ask(.window, "two")
+        ask(.search, "words")
+        ask(.window, "three")
+        for _ in 0..<200 where log.value.count < 4 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(log.value, ["one", "dropped two", "three", "words"])
+    }
+
     func testALiveSpikeStaysOnALongPeriod() async throws {
         let start = Date()
         let source = StubSource(rows: [RemoteFixtures.row(at: start - 1, gpu: 10)])

@@ -44,6 +44,7 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
     private var connecting: Task<RemoteClient, Error>?
     private var polling: Task<Void, Never>?
     private var demand = Demand.none
+    private let reads = ReadQueue()
     private var live: RemoteLive?
     private var liveProcesses: (rows: [ProcessSample], date: Date)?
     /// The refresh rate chosen on this Mac, which is how often to ask.
@@ -137,8 +138,10 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
     private func accept(_ raw: RemoteStatus, sent: Date) {
         let received = Date()
         let travel = received.timeIntervalSince(sent)
-        let measured = raw.time.timeIntervalSince(sent.addingTimeInterval(travel / 2))
-        clockOffset = Self.offset(current: clockOffset, measured: measured, travel: travel)
+        if raw.time.isPlausible {
+            let measured = raw.time.timeIntervalSince(sent.addingTimeInterval(travel / 2))
+            clockOffset = Self.offset(current: clockOffset, measured: measured, travel: travel)
+        }
         let status = raw.cleaned()
         self.status = status
         statusDate = received
@@ -260,11 +263,14 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
     }
 
     private func load<Value>(
-        _ call: @escaping (TimeInterval) -> RemoteCall, empty: @escaping () -> Value,
+        _ kind: ReadQueue.Kind, _ call: @escaping (TimeInterval) -> RemoteCall,
+        empty: @escaping () -> Value,
         completion: @escaping (Result<Value, Error>) -> Void,
         read: @escaping (RemoteReply, TimeInterval) -> Value?
     ) {
-        Task {
+        reads.add(kind) {
+            completion(.failure(CancellationError()))
+        } run: { [self] in
             do {
                 // Connect first, so the clock difference is known.
                 _ = try await connected()
@@ -286,6 +292,7 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
         completion: @escaping (Result<ExplorerWindowData, Error>) -> Void
     ) {
         load(
+            .window,
             {
                 .window(
                     from: domain.lowerBound.addingTimeInterval($0),
@@ -305,6 +312,7 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
         completion: @escaping (Result<[ExplorerProcess], Error>) -> Void
     ) {
         load(
+            .search,
             {
                 .search(
                     from: domain.lowerBound.addingTimeInterval($0),
@@ -320,7 +328,8 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
         _ date: Date, completion: @escaping (Result<[ExplorerProcessObservation], Error>) -> Void
     ) {
         load(
-            { .processes(at: date.addingTimeInterval($0)) }, empty: { [] }, completion: completion
+            .processes, { .processes(at: date.addingTimeInterval($0)) }, empty: { [] },
+            completion: completion
         ) { reply, offset in
             guard case .processes(let rows) = reply else { return nil }
             return rows.map { row in
@@ -336,12 +345,38 @@ final class RemoteMac: ObservableObject, Identifiable, ExplorerSource {
         _ date: Date, completion: @escaping (Result<ExplorerMachineRecord?, Error>) -> Void
     ) {
         load(
-            { .machineRow(at: date.addingTimeInterval($0)) }, empty: { nil },
+            .machineRow, { .machineRow(at: date.addingTimeInterval($0)) }, empty: { nil },
             completion: completion
         ) { reply, offset -> ExplorerMachineRecord?? in
             guard case .machineRow(var record) = reply else { return nil }
             record?.date.addTimeInterval(-offset)
             return .some(record)
+        }
+    }
+}
+
+/// Asks a Mac for history one question at a time. That Mac answers them so
+/// anyway, and waiting here lets a newer question replace one of the same kind
+/// that has not been sent, as when somebody zooms several times in a row.
+@MainActor
+final class ReadQueue {
+    enum Kind { case window, search, processes, machineRow }
+    private var isRunning = false
+    private var waiting: [(kind: Kind, drop: () -> Void, run: () async -> Void)] = []
+
+    func add(_ kind: Kind, drop: @escaping () -> Void, run: @escaping () async -> Void) {
+        if let index = waiting.firstIndex(where: { $0.kind == kind }) {
+            let old = waiting[index]
+            waiting[index] = (kind, drop, run)
+            old.drop()
+        } else {
+            waiting.append((kind, drop, run))
+        }
+        guard !isRunning else { return }
+        isRunning = true
+        Task {
+            while !waiting.isEmpty { await waiting.removeFirst().run() }
+            isRunning = false
         }
     }
 }

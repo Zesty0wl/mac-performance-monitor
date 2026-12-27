@@ -247,7 +247,9 @@ private struct PairingCodeSheet: View {
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 Text(verbatim: code.text)
-                    .font(.callout.monospaced()).textSelection(.enabled)
+                    // Not selectable: a plain copy would reach other devices and
+                    // clipboard histories, which the button avoids.
+                    .font(.callout.monospaced())
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))

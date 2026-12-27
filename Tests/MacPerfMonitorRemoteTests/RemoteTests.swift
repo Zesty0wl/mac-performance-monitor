@@ -97,13 +97,13 @@ final class PairingCodeTests: XCTestCase {
         XCTAssertNotEqual(try code().secret, try code().secret)
     }
 
-    func testSessionEndsByTimeAndByWrongAnswers() throws {
+    func testSessionEndsByTimeAndNotByWrongAnswers() throws {
         let code = try code()
         let viewer = try RemoteIdentity.generate().fingerprint
         let good = PairingCode.proof(
             secret: code.secret, host: code.fingerprint, viewer: viewer)
         let start = Date()
-        var session = PairingSession(code: code, now: start)
+        let session = PairingSession(code: code, now: start)
         XCTAssertFalse(
             session.accepts(proof: good, viewer: viewer, at: start.addingTimeInterval(601)))
         // Proof made for one viewer is no use to another.
@@ -111,10 +111,10 @@ final class PairingCodeTests: XCTestCase {
         XCTAssertFalse(session.accepts(proof: good, viewer: other, at: start))
         XCTAssertFalse(session.accepts(proof: Data(), viewer: viewer, at: start))
         XCTAssertTrue(session.accepts(proof: good, viewer: viewer, at: start))
-        for _ in 0..<PairingSession.maximumFailures {
-            _ = session.accepts(proof: Data(count: 32), viewer: viewer, at: start)
+        for _ in 0..<1000 {
+            XCTAssertFalse(session.accepts(proof: Data(count: 32), viewer: viewer, at: start))
         }
-        XCTAssertFalse(session.accepts(proof: good, viewer: viewer, at: start))
+        XCTAssertTrue(session.accepts(proof: good, viewer: viewer, at: start))
     }
 }
 
@@ -349,24 +349,22 @@ final class RemoteConnectionTests: XCTestCase {
         first.client.close()
     }
 
-    func testAWrongSecretPairsNobodyAndClosesTheCode() async throws {
+    func testWrongSecretsPairNobodyAndLeaveTheCodeOpen() async throws {
         var limits = RemoteHost.Limits()
         limits.arrivals = 1000
         let (host, log, port) = try await startHost(limits: limits)
         let real = host.openPairing(port: port, addresses: [loopback], hostName: "")
         let guess = PairingCode(
             fingerprint: real.fingerprint, port: port, addresses: [loopback], hostName: "")
-        for _ in 0..<PairingSession.maximumFailures {
+        for _ in 0..<120 {
             do {
                 _ = try await RemoteClient.pair(guess, identity: viewerIdentity, name: "Guess")
                 XCTFail("a wrong secret was accepted")
             } catch { XCTAssertEqual(error as? RemoteConnectionError, .codeExpired) }
         }
-        do {
-            _ = try await RemoteClient.pair(real, identity: viewerIdentity, name: "Real")
-            XCTFail("the code outlived repeated wrong answers")
-        } catch { XCTAssertEqual(error as? RemoteConnectionError, .codeExpired) }
         XCTAssertTrue(log.viewers.isEmpty)
+        _ = try await RemoteClient.pair(real, identity: viewerIdentity, name: "Real")
+        await wait("paired") { log.viewers.count == 1 }
     }
 
     func testAStrangerCannotAskAnythingWhileACodeIsOpen() async throws {
@@ -486,6 +484,26 @@ final class RemoteConnectionTests: XCTestCase {
         XCTAssertGreaterThan(Date().timeIntervalSince(start), 0.35)
     }
 
+    func testManyRequestsAtOnceAreAllAnswered() async throws {
+        let (_, _, port) = try await startHost(viewers: [viewer()])
+        let client = try await RemoteClient.connect(
+            to: try mac(port: port), identity: viewerIdentity)
+        let call = RemoteCall.search(from: Date(), to: Date(), query: "")
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<40 { group.addTask { _ = try await client.send(call) } }
+            try await group.waitForAll()
+        }
+    }
+
+    func testAnAddressHoldingNoPlacesGetsInWhenTheOthersAreTaken() async throws {
+        var limits = RemoteHost.Limits()
+        limits.pending = 0
+        let (_, _, port) = try await startHost(viewers: [viewer()], limits: limits)
+        let client = try await RemoteClient.connect(
+            to: try mac(port: port), identity: viewerIdentity)
+        _ = try await client.send(.status)
+    }
+
     func testReconnectingDoesNotResetTheRate() async throws {
         var limits = RemoteHost.Limits()
         limits.burst = 2
@@ -549,7 +567,8 @@ final class RemoteConnectionTests: XCTestCase {
     private func startRogue(sending bytes: Data, first: Bool) async throws -> (NWListener, UInt16) {
         let queue = DispatchQueue(label: "rogue")
         let listener = try NWListener(
-            using: try RemoteTransport.parameters(identity: hostIdentity, queue: queue) { _ in true }
+            using: try RemoteTransport.parameters(identity: hostIdentity, queue: queue) { _ in true
+            }
         )
         listener.newConnectionHandler = { connection in
             connection.stateUpdateHandler = {
@@ -558,7 +577,8 @@ final class RemoteConnectionTests: XCTestCase {
                     connection.send(content: bytes, completion: .contentProcessed { _ in })
                 }
                 if first { return send() }
-                connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { _, _, _, _ in
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) {
+                    _, _, _, _ in
                     send()
                 }
             }
@@ -669,6 +689,11 @@ final class RemoteChecksTests: XCTestCase {
         for bad in ["[1e300]", "[1234567890123456789]", "[-1E+30]", #"{"a":"x","b":9e18}"#] {
             XCTAssertFalse(RemoteNumbers.areUsable(Data(bad.utf8)), bad)
         }
+        // The decoder also reads these, in which the check would see nothing.
+        for encoding in [String.Encoding.utf16LittleEndian, .utf16, .utf32LittleEndian] {
+            let body = "[1e300]".data(using: encoding)!
+            XCTAssertThrowsError(try RemoteFrame.decode([Double].self, body: body, expanded: 0))
+        }
     }
 }
 
@@ -727,6 +752,7 @@ final class ShareControlTests: XCTestCase {
     }
 
     func testSaysWhenTheAppIsNotRunning() throws {
-        XCTAssertThrowsError(try ShareControl.send(.status, directory: try directory(), requirement: nil))
+        XCTAssertThrowsError(
+            try ShareControl.send(.status, directory: try directory(), requirement: nil))
     }
 }

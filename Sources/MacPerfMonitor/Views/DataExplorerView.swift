@@ -1050,20 +1050,26 @@ private struct ExplorerValueInspector: View {
                 let lanes = explorer.lanes.filter { !$0.feed.model.series.isEmpty }
                 let selected =
                     lanes.first(where: { $0.id == explorer.selectedLaneID }) ?? lanes.first
-                ExplorerCursorValues(
-                    explorer: explorer,
-                    lanes: explorer.isComparing ? [selected].compactMap { $0 } : lanes,
-                    selectedID: selected?.id, revision: explorer.revision, cursor: cursor
-                ) {
-                    if !explorer.isComparing, let selected {
-                        ExplorerTopProcesses(
-                            explorer: explorer, monitor: monitor, lane: selected,
-                            showAll: showProcesses)
-                    }
-                }
                 if explorer.isComparing {
-                    Divider()
-                    ExplorerBalanceList(explorer: explorer, open: openMac)
+                    // Side by side when the inspector sits under the charts.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 24) {
+                            comparison(selected).frame(minWidth: 270, maxWidth: .infinity)
+                        }
+                        VStack(alignment: .leading, spacing: 14) { comparison(selected) }
+                    }
+                } else {
+                    ExplorerCursorValues(
+                        explorer: explorer,
+                        lanes: lanes,
+                        selectedID: selected?.id, revision: explorer.revision, cursor: cursor
+                    ) {
+                        if let selected {
+                            ExplorerTopProcesses(
+                                explorer: explorer, monitor: monitor, lane: selected,
+                                showAll: showProcesses)
+                        }
+                    }
                 }
                 if let lane = selected {
                     Divider()
@@ -1105,6 +1111,17 @@ private struct ExplorerValueInspector: View {
                 }
             }.padding(12)
         }
+    }
+}
+
+extension ExplorerValueInspector {
+    @ViewBuilder
+    fileprivate func comparison(_ selected: ExplorerLane?) -> some View {
+        ExplorerCursorValues(
+            explorer: explorer, lanes: [selected].compactMap { $0 }, selectedID: selected?.id,
+            revision: explorer.revision, cursor: cursor
+        ) { EmptyView() }
+        ExplorerBalanceList(explorer: explorer, open: openMac)
     }
 }
 

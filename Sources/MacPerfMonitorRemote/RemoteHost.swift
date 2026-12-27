@@ -56,6 +56,11 @@ public final class RemoteHost: @unchecked Sendable {
         public var connectionsPerViewer = 3
         public var pending = 12
         public var pendingPerAddress = 4
+        /// Places beyond `pending` for addresses that hold none yet, so a few
+        /// busy addresses cannot keep everyone else out.
+        public var reserved = 4
+        /// Requests read ahead from one connection.
+        public var inbox = 16
         public var handshake: TimeInterval = 10
         public var idle: TimeInterval = 90
         public var burst = 30.0
@@ -99,6 +104,8 @@ public final class RemoteHost: @unchecked Sendable {
         /// is also how the host learns that a viewer has gone.
         var inbox: [(id: UInt32, call: RemoteCall?)] = []
         var isBusy = false
+        /// Nothing more is read until the inbox has room.
+        var isPaused = false
         var ticket: RemoteTicket?
         init(_ connection: NWConnection, address: NetworkAddress) {
             self.connection = connection
@@ -119,6 +126,9 @@ public final class RemoteHost: @unchecked Sendable {
     private var clients: [ObjectIdentifier: Client] = [:]
     private var usage: [Fingerprint: Usage] = [:]
     private var arrivals: [NetworkAddress: Allowance] = [:]
+    /// Where each paired viewer last connected from, which may no longer be
+    /// where it paired from.
+    private var lastAddress: [Fingerprint: NetworkAddress] = [:]
     private var pairing: PairingSession?
     private var sweep: DispatchSourceTimer?
     private var lastConnected: Set<Fingerprint> = []
@@ -260,9 +270,12 @@ public final class RemoteHost: @unchecked Sendable {
         // A stranger counts as pending even after TLS, so it cannot take the
         // places kept for paired viewers.
         let pending = clients.values.filter { isStranger($0) }
-        let isKnown = viewers.values.contains { $0.address == address.description }
-        guard isKnown || pending.count < limits.pending,
-            pending.filter({ $0.address == address }).count < limits.pendingPerAddress
+        let isKnown =
+            viewers.values.contains { $0.address == address.description }
+            || lastAddress.contains { $0.value == address && viewers[$0.key] != nil }
+        let held = pending.filter { $0.address == address }.count
+        guard isKnown || pending.count < limits.pending + (held == 0 ? limits.reserved : 0),
+            held < limits.pendingPerAddress
         else { return connection.cancel() }
         let client = Client(connection, address: address)
         clients[ObjectIdentifier(client)] = client
@@ -290,12 +303,13 @@ public final class RemoteHost: @unchecked Sendable {
         else { return close(client) }
         client.fingerprint = fingerprint
         client.lastUsed = Date()
+        if viewers[fingerprint] != nil { lastAddress[fingerprint] = client.address }
         reportConnected()
         read(client)
     }
 
-    /// One request at a time per connection: the next is not read until this
-    /// one is answered, so a viewer cannot queue up work here.
+    /// Requests are read as they come and answered in turn. With too many
+    /// waiting, reading pauses, and TCP holds the viewer back.
     private func read(_ client: Client) {
         RemoteTransport.receive(
             client.connection,
@@ -309,19 +323,28 @@ public final class RemoteHost: @unchecked Sendable {
         ) { [weak self, weak client] in
             guard let self, let client else { return }
             guard case .success(let frame) = $0,
-                let request = Self.request(frame.body), client.inbox.count < 16
+                let request = Self.request(frame.body)
             else { return self.close(client) }
             guard self.clients[ObjectIdentifier(client)] != nil else { return }
             client.inbox.append(request)
             self.handleNext(client)
-            self.read(client)
+            if client.inbox.count < self.limits.inbox {
+                self.read(client)
+            } else {
+                client.isPaused = true
+            }
         }
     }
 
     private func handleNext(_ client: Client) {
         guard !client.isBusy, !client.inbox.isEmpty else { return }
         client.isBusy = true
-        handle(client.inbox.removeFirst(), from: client)
+        let request = client.inbox.removeFirst()
+        if client.isPaused {
+            client.isPaused = false
+            read(client)
+        }
+        handle(request, from: client)
     }
 
     /// A request this version does not know is answered, not dropped, so a
@@ -406,7 +429,6 @@ public final class RemoteHost: @unchecked Sendable {
             && pairing?.accepts(proof: proof, viewer: fingerprint, at: Date()) == true
         guard accepted else {
             send(.failed(.codeRejected), id: id, to: client, thenClose: true)
-            if let pairing, !pairing.isOpen(at: Date()) { endPairing() }
             return
         }
         pairing = nil
@@ -414,6 +436,7 @@ public final class RemoteHost: @unchecked Sendable {
             fingerprint: fingerprint, name: RemoteText.name(name), pairedAt: Date(),
             lastSeen: Date(), address: client.address.description)
         viewers[fingerprint] = viewer
+        lastAddress[fingerprint] = client.address
         // Anyone else who was part-way through answering the code is dropped.
         for other in clients.values
         where other.fingerprint.map({ viewers[$0] == nil }) ?? false { close(other) }

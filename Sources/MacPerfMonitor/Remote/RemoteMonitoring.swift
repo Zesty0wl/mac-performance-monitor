@@ -272,7 +272,7 @@ final class RemoteMonitoring: ObservableObject {
         model.setRemoteInterval(every)
         remoteRateEnd?.cancel()
         remoteRateEnd = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(5, every * 2)))
+            try? await Task.sleep(for: .seconds(max(5, min(every, 300) * 2)))
             if !Task.isCancelled { self?.endRemoteRate() }
         }
     }
@@ -316,6 +316,8 @@ final class RemoteMonitoring: ObservableObject {
                 state.viewers.removeAll { $0.id == viewer.id }
                 state.viewers.append(viewer)
             }
+            // In case the list was sent to the host while this was on its way.
+            host?.update(rules: rules, viewers: viewers)
             lastPaired = viewer.name
             AppLog.remote.notice("paired a viewer")
             onNotice(
@@ -561,7 +563,19 @@ final class RemoteMonitoring: ObservableObject {
             answer.code = code.text
             return .report(answer)
         case .remove(let name):
-            let matches = viewers.filter { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+            // By the start of its key first, since a viewer chooses its own name.
+            let key = name.lowercased()
+            var matches = viewers.filter {
+                key.count >= 8 && $0.id.description.lowercased().hasPrefix(key)
+            }
+            if matches.isEmpty {
+                matches = viewers.filter { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+            }
+            guard matches.count < 2 else {
+                return .refused(
+                    "More than one paired viewer has that name. Use the key in brackets from: mpm share status"
+                )
+            }
             guard !matches.isEmpty else {
                 return .refused(
                     "No paired viewer is called \"\(RemoteText.line(name, limit: 60))\".")
@@ -593,7 +607,8 @@ final class RemoteMonitoring: ObservableObject {
             viewers: viewers.map {
                 .init(
                     name: $0.name, isConnected: connected.contains($0.id), lastSeen: $0.lastSeen,
-                    address: $0.address, isNew: $0.isAcknowledged == false)
+                    address: $0.address, isNew: $0.isAcknowledged == false,
+                    key: String($0.id.description.prefix(8)))
             }, isRecording: model.isRecordingHistory, problem: trouble)
     }
 }

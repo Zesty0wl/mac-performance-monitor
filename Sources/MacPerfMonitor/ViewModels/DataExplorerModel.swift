@@ -268,13 +268,15 @@ final class DataExplorerModel: ObservableObject {
         let requestedDomain = domain
         loading = true
         error = nil
-        comparedInFlight = []
+        // No newest rows are asked for until the whole window has arrived.
+        comparedInFlight = Set(compared.map(\.id))
         var waiting = compared.count
         for mac in compared {
             mac.source.loadExplorerWindow(domain: requestedDomain, identities: []) {
                 [weak self] result in
                 guard let self, self.active, request == self.generation else { return }
                 waiting -= 1
+                self.comparedInFlight.remove(mac.id)
                 switch result {
                 case .success(let data):
                     self.comparedSystems[mac.id] = data.system

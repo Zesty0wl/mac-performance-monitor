@@ -20,10 +20,13 @@ public struct ShareReport: Codable, Sendable, Equatable {
         public var lastSeen: Date?
         public var address: String?
         public var isNew: Bool?
+        /// The start of its key, which tells apart viewers with the same name.
+        public var key: String?
         public init(
             name: String, isConnected: Bool, lastSeen: Date?, address: String? = nil,
-            isNew: Bool? = nil
+            isNew: Bool? = nil, key: String? = nil
         ) {
+            self.key = key
             self.address = address
             self.isNew = isNew
             self.name = name

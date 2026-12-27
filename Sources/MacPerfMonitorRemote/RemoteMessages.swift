@@ -281,7 +281,9 @@ enum RemoteFrame {
             guard written == expanded else { throw Failure.damaged }
             json = output
         }
-        guard RemoteNumbers.areUsable(json) else { throw Failure.damaged }
+        // JSON in UTF-8 never holds a zero byte. The decoder also reads UTF-16
+        // and UTF-32, in which the check on numbers would see nothing.
+        guard !json.contains(0), RemoteNumbers.areUsable(json) else { throw Failure.damaged }
         let decoder = JSONDecoder()
         // "nan" is a reading that could not be taken. Nothing is infinite.
         decoder.nonConformingFloatDecodingStrategy = .convertFromString(

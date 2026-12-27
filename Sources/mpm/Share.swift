@@ -99,7 +99,9 @@ private func describe(_ report: ShareReport) -> String {
                     "last connected \($0.formatted(date: .abbreviated, time: .shortened))"
                 } ?? "never connected"
             let from = viewer.address.map { ", paired from \($0)" } ?? ""
-            lines.append("  \(viewer.name) (\(seen)\(from))\(viewer.isNew == true ? " NEW" : "")")
+            let key = viewer.key.map { " [\($0)]" } ?? ""
+            lines.append(
+                "  \(viewer.name)\(key) (\(seen)\(from))\(viewer.isNew == true ? " NEW" : "")")
         }
     }
     return lines.joined(separator: "\n")
