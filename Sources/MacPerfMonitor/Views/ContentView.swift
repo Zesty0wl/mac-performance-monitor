@@ -222,7 +222,7 @@ struct ContentView: View {
             } message: {
                 Text(
                     t(
-                        "%@ lives in the menu bar and keeps a running history of your Mac's memory, CPU and battery. Opening it at login keeps that history unbroken, watching from the moment you sign in. You can change this any time in Settings.",
+                        "%@ lives in the menu bar and keeps a running history of how your Mac performs. Opening it at login keeps that history unbroken, watching from the moment you sign in. You can change this any time in Settings.",
                         AppInfo.displayName)
                 )
             }

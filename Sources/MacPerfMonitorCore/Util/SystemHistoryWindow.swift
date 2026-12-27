@@ -109,6 +109,11 @@ public struct SystemHistoryWindow {
         case gpuTotalBandwidthMinimum
         case gpuTotalBandwidthPeak
         case gpuTotalBandwidthSampleCount
+        /// GPU use with a missing reading left as NaN, so a chart shows a gap
+        /// where `gpuUtilization` above would draw a false zero.
+        case gpuUtilizationRecorded
+        case gpuUtilizationRecordedMinimum
+        case gpuUtilizationRecordedPeak
     }
 
     /// Timestamps as `timeIntervalSinceReferenceDate`, oldest first.
@@ -310,6 +315,11 @@ public struct SystemHistoryWindow {
         columns[Column.gpuTotalBandwidthSampleCount.rawValue].append(
             Double(
                 point.gpuTotalBandwidthSampleCount ?? (point.gpuTotalBandwidthGBps == nil ? 0 : 1)))
+        columns[Column.gpuUtilizationRecorded.rawValue].append(point.gpuUtilization ?? .nan)
+        columns[Column.gpuUtilizationRecordedMinimum.rawValue].append(
+            minima?.gpuUtilization ?? .nan)
+        columns[Column.gpuUtilizationRecordedPeak.rawValue].append(
+            point.gpuUtilization == nil ? .nan : peaks.gpuUtilization ?? .nan)
         latest = point
     }
 

@@ -98395,42 +98395,6 @@
         }
       }
     },
-    "Watch pressure, not free RAM" : {
-      "comment" : "OnboardingView",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Achte auf den Druck, nicht auf freien RAM"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Watch pressure, not free RAM"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Surveillez la pression, pas la RAM libre"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关注压力,而非空闲内存"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Следите за нагрузкой, а не за свободной RAM"
-          }
-        }
-      }
-    },
     "Wattage" : {
       "comment" : "Identity entries: English renders the key verbatim. Present so the two tables mirror each other and English copy stays auditable in one place; check-localization.py enforces the parity.",
       "extractionState" : "manual",
@@ -120133,6 +120097,1914 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Ожидание следующего считывания процессов"
+          }
+        }
+      }
+    },
+    "See how your Mac is doing" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See how your Mac is doing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "看看你的 Mac 状态如何"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sieh, wie es deinem Mac geht"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voyez comment va votre Mac"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Как дела у вашего Mac"
+          }
+        }
+      }
+    },
+    "The Dashboard says whether your Mac is running normally and shows its processor, GPU, memory, network, disk and temperature together. The apps using the most are listed beside them." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Dashboard says whether your Mac is running normally and shows its processor, GPU, memory, network, disk and temperature together. The apps using the most are listed beside them."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仪表盘会告诉你 Mac 是否运行正常，并集中显示处理器、GPU、内存、网络、磁盘和温度。旁边列出占用最多的 App。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Dashboard zeigt, ob dein Mac normal läuft, und dazu Prozessor, GPU, Speicher, Netzwerk, Festplatte und Temperatur auf einen Blick. Daneben stehen die Apps, die am meisten beanspruchen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le tableau de bord indique si votre Mac fonctionne normalement et réunit processeur, GPU, mémoire, réseau, disque et température. Les apps les plus gourmandes sont listées à côté."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Панель показывает, нормально ли работает Mac, а также процессор, GPU, память, сеть, диск и температуру вместе. Рядом перечислены приложения, которые используют больше всего."
+          }
+        }
+      }
+    },
+    "Go back to when it slowed down" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go back to when it slowed down"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到变慢的那一刻"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurück zu dem Moment, als es langsam wurde"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revenez au moment du ralentissement"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Вернитесь к моменту замедления"
+          }
+        }
+      }
+    },
+    "%@ can keep a history on this Mac. In Explorer, click a spike to see which processes were busy at that moment, on this Mac or on others you pair on your network." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ can keep a history on this Mac. In Explorer, click a spike to see which processes were busy at that moment, on this Mac or on others you pair on your network."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 可以在这台 Mac 上保存历史记录。在“数据探索”中点按峰值，即可查看当时哪些进程繁忙，无论是这台 Mac 还是你在网络上配对的其他 Mac。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kann auf diesem Mac einen Verlauf speichern. Klicke im Explorer auf eine Spitze, um zu sehen, welche Prozesse in diesem Moment aktiv waren, auf diesem Mac oder auf anderen, die du in deinem Netzwerk koppelst."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ peut conserver un historique sur ce Mac. Dans l’Explorateur, cliquez sur un pic pour voir quels processus étaient actifs à ce moment, sur ce Mac ou sur d’autres que vous jumelez sur votre réseau."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ может хранить историю на этом Mac. В Обозревателе нажмите на пик, чтобы увидеть, какие процессы были заняты в тот момент, на этом Mac или на других, подключённых в вашей сети."
+          }
+        }
+      }
+    },
+    "Full memory is normal" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full memory is normal"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内存占满是正常的"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voller Speicher ist normal"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une mémoire pleine est normale"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Заполненная память: это нормально"
+          }
+        }
+      }
+    },
+    "macOS keeps memory busy on purpose and gives cached files back when something needs the space. Little free memory is not a problem. Pressure that stays high is, and %@ tells you when that happens." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS keeps memory busy on purpose and gives cached files back when something needs the space. Little free memory is not a problem. Pressure that stays high is, and %@ tells you when that happens."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 会有意让内存保持忙碌，并在需要空间时释放缓存文件。可用内存少并不是问题。压力持续偏高才是，出现这种情况时 %@ 会告诉你。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS nutzt den Speicher absichtlich aus und gibt Dateien im Cache frei, wenn Platz gebraucht wird. Wenig freier Speicher ist kein Problem. Dauerhaft hoher Druck schon, und %@ sagt dir, wenn das passiert."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS occupe volontairement la mémoire et libère les fichiers en cache quand il faut de la place. Peu de mémoire libre n’est pas un problème. Une pression durablement élevée en est un, et %@ vous prévient alors."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "macOS намеренно занимает память и освобождает кэшированные файлы, когда нужно место. Мало свободной памяти это не проблема. Проблема, когда нагрузка долго остаётся высокой, и %@ сообщит об этом."
+          }
+        }
+      }
+    },
+    "Keep a local history so charts can look back and Insights can spot changes." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep a local history so charts can look back and Insights can spot changes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在本地保存历史记录，以便图表回溯，并让“洞察”发现变化。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einen lokalen Verlauf speichern, damit Diagramme zurückblicken und Einblicke Änderungen erkennen können."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conserver un historique local pour que les graphiques remontent le temps et que les aperçus repèrent les changements."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Хранить локальную историю, чтобы графики показывали прошлое, а раздел «Сведения» замечал изменения."
+          }
+        }
+      }
+    },
+    "%@ lives in the menu bar and keeps a running history of how your Mac performs. Opening it at login keeps that history unbroken, watching from the moment you sign in. You can change this any time in Settings." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ lives in the menu bar and keeps a running history of how your Mac performs. Opening it at login keeps that history unbroken, watching from the moment you sign in. You can change this any time in Settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 位于菜单栏，持续记录 Mac 的性能历史。登录时打开可让历史记录不中断，从你登录的那一刻开始监测。你可以随时在“设置”中更改。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sitzt in der Menüleiste und zeichnet laufend auf, wie dein Mac arbeitet. Beim Anmelden geöffnet bleibt der Verlauf lückenlos, vom Moment der Anmeldung an. Du kannst das jederzeit in den Einstellungen ändern."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ se trouve dans la barre des menus et garde un historique continu des performances de votre Mac. L’ouvrir à la connexion évite les interruptions, dès que vous ouvrez une session. Vous pouvez changer cela à tout moment dans les réglages."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ находится в строке меню и непрерывно записывает, как работает ваш Mac. Запуск при входе сохраняет историю без пропусков с момента входа. Это можно изменить в любое время в настройках."
+          }
+        }
+      }
+    },
+    "Show Process" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Process"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示进程"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prozess anzeigen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher le processus"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показать процесс"
+          }
+        }
+      }
+    },
+    "Show in Explorer" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Explorer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在数据探索中显示"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Explorer zeigen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher dans l’Explorateur"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показать в Обозревателе"
+          }
+        }
+      }
+    },
+    "Show %@ in Explorer" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show %@ in Explorer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在数据探索中显示%@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ im Explorer zeigen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher %@ dans l’Explorateur"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показать в Обозревателе: %@"
+          }
+        }
+      }
+    },
+    "Period" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Period"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "时段"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeitraum"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Période"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Период"
+          }
+        }
+      }
+    },
+    "Nothing is using this right now." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing is using this right now."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前没有任何进程在使用。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das wird gerade von nichts genutzt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien ne l’utilise en ce moment."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Сейчас это ничем не используется."
+          }
+        }
+      }
+    },
+    "%1$@: %2$@, %3$d processes" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@, %3$d processes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@：%2$@，%3$d 个进程"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@, %3$d Prozesse"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ : %2$@, %3$d processus"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@: %2$@, процессов: %3$d"
+          }
+        }
+      }
+    },
+    "Download and upload added together. Click for details." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download and upload added together. Click for details."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载与上传之和。点按查看详情。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download und Upload zusammen. Für Details klicken."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléchargement et envoi additionnés. Cliquez pour les détails."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Загрузка и отправка вместе. Нажмите для подробностей."
+          }
+        }
+      }
+    },
+    "Everything this Mac is sending and receiving. The Network chart below shows download and upload separately." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everything this Mac is sending and receiving. The Network chart below shows download and upload separately."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 发送和接收的全部数据。下方的网络图表分别显示下载和上传。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles, was dieser Mac sendet und empfängt. Das Netzwerkdiagramm darunter zeigt Download und Upload getrennt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout ce que ce Mac envoie et reçoit. Le graphique Réseau ci-dessous sépare téléchargement et envoi."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Всё, что этот Mac отправляет и получает. График сети ниже показывает загрузку и отправку отдельно."
+          }
+        }
+      }
+    },
+    "Download plus upload in bytes per second, across physical network interfaces. The figure is smoothed; the chart shows recorded rates." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download plus upload in bytes per second, across physical network interfaces. The figure is smoothed; the chart shows recorded rates."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有物理网络接口的下载加上传，单位为字节每秒。数字经过平滑处理；图表显示记录的速率。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download plus Upload in Bytes pro Sekunde über alle physischen Netzwerkschnittstellen. Die Zahl ist geglättet; das Diagramm zeigt aufgezeichnete Raten."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléchargement plus envoi en octets par seconde, sur les interfaces réseau physiques. Le chiffre est lissé ; le graphique montre les débits enregistrés."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Загрузка плюс отправка в байтах в секунду по физическим сетевым интерфейсам. Число сглажено; график показывает записанные скорости."
+          }
+        }
+      }
+    },
+    "Reading and writing added together. Click for details." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading and writing added together. Click for details."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取与写入之和。点按查看详情。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lesen und Schreiben zusammen. Für Details klicken."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecture et écriture additionnées. Cliquez pour les détails."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Чтение и запись вместе. Нажмите для подробностей."
+          }
+        }
+      }
+    },
+    "How much this Mac is reading from and writing to its disks. The Physical disk chart below shows the two separately." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How much this Mac is reading from and writing to its disks. The Physical disk chart below shows the two separately."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 读写磁盘的数据量。下方的物理磁盘图表分别显示两者。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie viel dieser Mac von seinen Festplatten liest und darauf schreibt. Das Diagramm „Physische Festplatte“ darunter zeigt beides getrennt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce que ce Mac lit et écrit sur ses disques. Le graphique Disque physique ci-dessous sépare les deux."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Сколько этот Mac читает с дисков и пишет на них. График физического диска ниже показывает их отдельно."
+          }
+        }
+      }
+    },
+    "Read plus write in bytes per second, across real internal and external disks. Disk images are not counted. The figure is smoothed; the chart shows recorded rates." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read plus write in bytes per second, across real internal and external disks. Disk images are not counted. The figure is smoothed; the chart shows recorded rates."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有内置和外置实体磁盘的读取加写入，单位为字节每秒。不计磁盘映像。数字经过平滑处理；图表显示记录的速率。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lesen plus Schreiben in Bytes pro Sekunde über alle echten internen und externen Festplatten. Disk-Images zählen nicht. Die Zahl ist geglättet; das Diagramm zeigt aufgezeichnete Raten."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecture plus écriture en octets par seconde, sur les vrais disques internes et externes. Les images disque ne comptent pas. Le chiffre est lissé ; le graphique montre les débits enregistrés."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Чтение плюс запись в байтах в секунду по реальным внутренним и внешним дискам. Образы дисков не учитываются. Число сглажено; график показывает записанные скорости."
+          }
+        }
+      }
+    },
+    "The hottest part of the CPU. Click for details." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The hottest part of the CPU. Click for details."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU 最热的部分。点按查看详情。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der heißeste Teil der CPU. Für Details klicken."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La partie la plus chaude du CPU. Cliquez pour les détails."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Самая горячая часть процессора. Нажмите для подробностей."
+          }
+        }
+      }
+    },
+    "The hottest CPU sensor. Apple silicon runs warm under load by design, so a high reading alone is not a fault. The line at the top of this page says when macOS reports that heat is a problem." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The hottest CPU sensor. Apple silicon runs warm under load by design, so a high reading alone is not a fault. The line at the top of this page says when macOS reports that heat is a problem."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CPU 最热的传感器。Apple 芯片在负载下温度较高属于正常设计，因此读数偏高本身并非故障。当 macOS 报告过热时，页面顶部会说明。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der heißeste CPU-Sensor. Apple-Chips werden unter Last planmäßig warm, ein hoher Wert allein ist also kein Fehler. Die Zeile oben auf dieser Seite sagt, wenn macOS Hitze als Problem meldet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le capteur CPU le plus chaud. Les puces Apple chauffent en charge par conception ; une valeur élevée seule n’est donc pas un défaut. La ligne en haut de cette page indique quand macOS signale un problème de chaleur."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Самый горячий датчик процессора. Чипы Apple нагреваются под нагрузкой, так задумано, поэтому высокое значение само по себе не неисправность. Строка вверху страницы сообщит, если macOS считает нагрев проблемой."
+          }
+        }
+      }
+    },
+    "The hottest valid CPU die sensor at each reading, about every five seconds. A gap means no sensor answered, not zero degrees." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The hottest valid CPU die sensor at each reading, about every five seconds. A gap means no sensor answered, not zero degrees."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每次读数（约每五秒）中最热的有效 CPU 芯片传感器。空缺表示没有传感器响应，而不是零度。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der heißeste gültige CPU-Die-Sensor je Messung, etwa alle fünf Sekunden. Eine Lücke heißt, dass kein Sensor geantwortet hat, nicht null Grad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le capteur de puce CPU valide le plus chaud à chaque relevé, environ toutes les cinq secondes. Un vide signifie qu’aucun capteur n’a répondu, pas zéro degré."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Самый горячий исправный датчик кристалла CPU при каждом замере, примерно раз в пять секунд. Пропуск означает, что датчики не ответили, а не ноль градусов."
+          }
+        }
+      }
+    },
+    "Added from separately stored averages. Its historical highs and lows cannot be recovered from them." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added from separately stored averages. Its historical highs and lows cannot be recovered from them."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由分别存储的平均值相加得出，无法从中还原历史最高值和最低值。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus getrennt gespeicherten Durchschnitten addiert. Frühere Höchst- und Tiefstwerte lassen sich daraus nicht zurückgewinnen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Somme de moyennes enregistrées séparément. Ses maximums et minimums passés ne peuvent pas en être déduits."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Сложено из отдельно сохранённых средних. Прошлые максимумы и минимумы по ним не восстановить."
+          }
+        }
+      }
+    },
+    "Share of every core in use. Click for details." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share of every core in use. Click for details."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有核心的使用比例。点按查看详情。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anteil aller genutzten Kerne. Für Details klicken."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part de tous les cœurs utilisée. Cliquez pour les détails."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Доля использования всех ядер. Нажмите для подробностей."
+          }
+        }
+      }
+    },
+    "How busy the GPU is. Click for details." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How busy the GPU is. Click for details."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPU 的繁忙程度。点按查看详情。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie ausgelastet die GPU ist. Für Details klicken."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le niveau d’activité du GPU. Cliquez pour les détails."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Насколько занят GPU. Нажмите для подробностей."
+          }
+        }
+      }
+    },
+    "The share of time the GPU was busy, from 0 to 100%. Games, video, windows on screen and local AI models all use it. The same figure on a larger GPU is more work." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The share of time the GPU was busy, from 0 to 100%. Games, video, windows on screen and local AI models all use it. The same figure on a larger GPU is more work."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPU 忙碌时间的比例，从 0 到 100%。游戏、视频、屏幕上的窗口和本地 AI 模型都会使用它。同样的数字在更大的 GPU 上意味着更多工作。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Zeitanteil, in dem die GPU beschäftigt war, von 0 bis 100 %. Spiele, Video, Fenster auf dem Bildschirm und lokale KI-Modelle nutzen sie. Derselbe Wert bedeutet auf einer größeren GPU mehr Arbeit."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La part du temps où le GPU était occupé, de 0 à 100 %. Jeux, vidéo, fenêtres à l’écran et modèles d’IA locaux l’utilisent. Le même chiffre sur un GPU plus grand représente plus de travail."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Доля времени, когда GPU был занят, от 0 до 100%. Его используют игры, видео, окна на экране и локальные модели ИИ. То же число на более мощном GPU означает больше работы."
+          }
+        }
+      }
+    },
+    "The graphics driver reports device utilization. A gap means it gave no reading then, not that the GPU was idle." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The graphics driver reports device utilization. A gap means it gave no reading then, not that the GPU was idle."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由图形驱动程序报告设备利用率。空缺表示当时没有读数，而不是 GPU 空闲。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Grafiktreiber meldet die Geräteauslastung. Eine Lücke heißt, dass er keinen Wert geliefert hat, nicht dass die GPU untätig war."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le pilote graphique indique l’utilisation de l’appareil. Un vide signifie qu’il n’a rien fourni à ce moment, pas que le GPU était inactif."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Загрузку сообщает графический драйвер. Пропуск означает, что данных не было, а не что GPU простаивал."
+          }
+        }
+      }
+    },
+    "Memory in use, without cached files. Click for details." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory in use, without cached files. Click for details."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已使用的内存，不含缓存文件。点按查看详情。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Belegter Speicher ohne Dateien im Cache. Für Details klicken."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mémoire utilisée, sans les fichiers en cache. Cliquez pour les détails."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Используемая память без кэшированных файлов. Нажмите для подробностей."
+          }
+        }
+      }
+    },
+    "Memory held by apps and macOS. Cached files are not counted, because macOS gives that space back when something needs it. A Mac can run well with most of its memory in use; the pressure chart below shows whether it is struggling." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory held by apps and macOS. Cached files are not counted, because macOS gives that space back when something needs it. A Mac can run well with most of its memory in use; the pressure chart below shows whether it is struggling."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 和 macOS 占用的内存。不计缓存文件，因为需要时 macOS 会释放这部分空间。Mac 即使大部分内存已被使用也能运行良好；下方的压力图表显示它是否吃力。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicher, den Apps und macOS belegen. Dateien im Cache zählen nicht, weil macOS diesen Platz bei Bedarf freigibt. Ein Mac kann auch mit fast vollem Speicher gut laufen; das Druckdiagramm darunter zeigt, ob er kämpft."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mémoire occupée par les apps et macOS. Les fichiers en cache ne comptent pas, car macOS rend cet espace au besoin. Un Mac peut bien fonctionner avec presque toute sa mémoire utilisée ; le graphique de pression ci-dessous montre s’il peine."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Память, занятая приложениями и macOS. Кэшированные файлы не учитываются, потому что macOS освобождает это место при необходимости. Mac может хорошо работать и с почти полной памятью; график нагрузки ниже показывает, справляется ли он."
+          }
+        }
+      }
+    },
+    "App, wired and compressed memory added together, which is close to Activity Monitor's Memory Used. The chart's top is the memory installed." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App, wired and compressed memory added together, which is close to Activity Monitor's Memory Used. The chart's top is the memory installed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 内存、联动内存与压缩内存之和，接近“活动监视器”中的“已使用内存”。图表顶端为已安装内存。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App-, reservierter und komprimierter Speicher zusammen, ähnlich wie „Verwendeter Speicher“ in der Aktivitätsanzeige. Der obere Rand des Diagramms ist der installierte Speicher."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mémoire des apps, câblée et compressée additionnées, proche de « Mémoire utilisée » dans le Moniteur d’activité. Le haut du graphique correspond à la mémoire installée."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Память приложений, зарезервированная и сжатая вместе, что близко к «Используемой памяти» в Мониторинге системы. Верх графика это установленная память."
+          }
+        }
+      }
+    },
+    "Latest recorded GPU utilization %1$@ percent. Hover for interval averages and ranges." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latest recorded GPU utilization %1$@ percent. Hover for interval averages and ranges."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近记录的 GPU 利用率为百分之 %1$@。悬停查看各时段的平均值和范围。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuletzt aufgezeichnete GPU-Auslastung %1$@ Prozent. Für Durchschnitte und Bereiche den Zeiger darüberhalten."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dernière utilisation du GPU enregistrée : %1$@ pour cent. Survolez pour les moyennes et plages par intervalle."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Последнее записанное использование GPU: %1$@ процентов. Наведите указатель, чтобы увидеть средние и диапазоны."
+          }
+        }
+      }
+    },
+    "%@ is using the most." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is using the most."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 占用最多。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ beansprucht am meisten."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ en utilise le plus."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Больше всего использует %@."
+          }
+        }
+      }
+    },
+    "The processor is working hard" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The processor is working hard"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "处理器负荷很高"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Prozessor ist stark ausgelastet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le processeur est très sollicité"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Процессор сильно загружен"
+          }
+        }
+      }
+    },
+    "The GPU is working hard" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GPU is working hard"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPU 负荷很高"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die GPU ist stark ausgelastet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le GPU est très sollicité"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "GPU сильно загружен"
+          }
+        }
+      }
+    },
+    "Memory is getting tight" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory is getting tight"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内存开始紧张"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Speicher wird knapp"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La mémoire commence à manquer"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Память заканчивается"
+          }
+        }
+      }
+    },
+    "Memory is very short" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory is very short"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内存严重不足"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Speicher ist sehr knapp"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La mémoire est très insuffisante"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Памяти очень мало"
+          }
+        }
+      }
+    },
+    "%@ is left." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is left."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剩余 %@。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sind noch frei."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il reste %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Осталось %@."
+          }
+        }
+      }
+    },
+    "Running hot" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running hot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "温度过高"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läuft heiß"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Température élevée"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Сильный нагрев"
+          }
+        }
+      }
+    },
+    "macOS may be slowing this Mac down to cool it." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS may be slowing this Mac down to cool it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 可能正在降低这台 Mac 的速度以便散热。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS bremst diesen Mac möglicherweise, um ihn zu kühlen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS ralentit peut-être ce Mac pour le refroidir."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "macOS может замедлять этот Mac, чтобы охладить его."
+          }
+        }
+      }
+    },
+    "Waiting for the first readings" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for the first readings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待首批读数"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warten auf die ersten Messwerte"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente des premiers relevés"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ожидание первых показаний"
+          }
+        }
+      }
+    },
+    "Running normally" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running normally"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行正常"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läuft normal"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fonctionnement normal"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Работает нормально"
+          }
+        }
+      }
+    },
+    "Checked: %@" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checked: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已检查：%@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geprüft: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifié : %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Проверено: %@"
+          }
+        }
+      }
+    },
+    "Also: %@" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另外：%@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Außerdem: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Également : %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Также: %@"
+          }
+        }
+      }
+    },
+    "How hard macOS is working to keep memory available, from 0 to 100. It is not the share of memory in use. Swap and compression only matter when this stays high." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How hard macOS is working to keep memory available, from 0 to 100. It is not the share of memory in use. Swap and compression only matter when this stays high."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 为保持内存可用所付出的努力，从 0 到 100。这不是内存使用比例。只有当它持续偏高时，交换和压缩才值得关注。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie sehr macOS arbeiten muss, um Speicher verfügbar zu halten, von 0 bis 100. Das ist nicht der Anteil des belegten Speichers. Swap und Komprimierung sind nur wichtig, wenn dieser Wert hoch bleibt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’effort de macOS pour garder de la mémoire disponible, de 0 à 100. Ce n’est pas la part de mémoire utilisée. Le swap et la compression ne comptent que si cette valeur reste élevée."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Насколько усердно macOS поддерживает доступную память, от 0 до 100. Это не доля занятой памяти. Подкачка и сжатие важны, только если значение долго остаётся высоким."
+          }
+        }
+      }
+    },
+    "The share of time the GPU was busy, 0-100%. A gap means the driver gave no reading, not that the GPU was idle. The GPU tab has power, memory and per-app use." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The share of time the GPU was busy, 0-100%. A gap means the driver gave no reading, not that the GPU was idle. The GPU tab has power, memory and per-app use."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPU 忙碌时间的比例，0-100%。空缺表示驱动程序没有读数，而不是 GPU 空闲。GPU 标签页提供功耗、内存和各 App 的使用情况。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Zeitanteil, in dem die GPU beschäftigt war, 0-100 %. Eine Lücke heißt, dass der Treiber keinen Wert geliefert hat, nicht dass die GPU untätig war. Der Tab „GPU“ zeigt Leistung, Speicher und Nutzung je App."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La part du temps où le GPU était occupé, 0-100 %. Un vide signifie que le pilote n’a rien fourni, pas que le GPU était inactif. L’onglet GPU indique puissance, mémoire et utilisation par app."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Доля времени, когда GPU был занят, 0-100%. Пропуск означает, что драйвер не дал данных, а не что GPU простаивал. На вкладке GPU есть мощность, память и использование по приложениям."
+          }
+        }
+      }
+    },
+    "Now adds up every process working for an app. CPU is a percent of one core, so busy apps can exceed 100%. A range lists single processes by their recorded average. Click one to open it in Processes." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now adds up every process working for an app. CPU is a percent of one core, so busy apps can exceed 100%. A range lists single processes by their recorded average. Click one to open it in Processes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“现在”会累加为某个 App 工作的所有进程。CPU 以单个核心的百分比表示，因此繁忙的 App 可能超过 100%。选择时间范围时，按记录的平均值列出单个进程。点按即可在“进程”中打开。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Jetzt“ zählt alle Prozesse zusammen, die für eine App arbeiten. CPU ist ein Prozentsatz eines Kerns, daher können aktive Apps über 100 % liegen. Ein Zeitraum listet einzelne Prozesse nach ihrem aufgezeichneten Durchschnitt. Klicke auf einen, um ihn unter „Prozesse“ zu öffnen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Maintenant » additionne tous les processus travaillant pour une app. Le CPU est un pourcentage d’un cœur ; une app active peut donc dépasser 100 %. Une période liste les processus un par un selon leur moyenne enregistrée. Cliquez pour ouvrir dans Processus."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«Сейчас» складывает все процессы, работающие для приложения. CPU указан в процентах одного ядра, поэтому активные приложения могут превышать 100%. За период перечислены отдельные процессы по записанному среднему. Нажмите, чтобы открыть в разделе «Процессы»."
+          }
+        }
+      }
+    },
+    "What's using this Mac" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What's using this Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "什么在使用这台 Mac"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was diesen Mac beansprucht"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce qui utilise ce Mac"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Что использует этот Mac"
+          }
+        }
+      }
+    },
+    "Load" : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "负载"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Charge"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Нагрузка"
+          }
+        }
+      }
+    },
+    "Opens it in Processes." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens it in Processes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“进程”中打开。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnet es unter „Prozesse“."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’ouvre dans Processus."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Открывает в разделе «Процессы»."
+          }
+        }
+      }
+    },
+    "Now, or the page's range." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now, or the page's range."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在，或页面所选范围。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jetzt oder der Zeitraum der Seite."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintenant, ou la période de la page."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Сейчас или период страницы."
+          }
+        }
+      }
+    },
+    "GPU use by app is only available now." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPU use by app is only available now."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "各 App 的 GPU 使用情况仅提供当前数据。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die GPU-Nutzung je App gibt es nur für den aktuellen Moment."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’utilisation du GPU par app n’est disponible que pour l’instant présent."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Использование GPU по приложениям доступно только на текущий момент."
+          }
+        }
+      }
+    },
+    "Use the GPU tab to see which processes are using the GPU, with its power and memory. A GPU that stays busy while its power is low is often waiting for memory or being held back by heat." : {
+      "comment" : "Explorer and remote monitoring. AI-generated translations; native-speaker review pending.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use the GPU tab to see which processes are using the GPU, with its power and memory. A GPU that stays busy while its power is low is often waiting for memory or being held back by heat."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 GPU 标签页查看哪些进程正在使用 GPU，以及其功耗和内存。如果 GPU 持续繁忙而功耗很低，通常是在等待内存或受温度限制。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Tab „GPU“ siehst du, welche Prozesse die GPU nutzen, samt Leistung und Speicher. Eine GPU, die bei geringer Leistung ausgelastet bleibt, wartet oft auf Speicher oder wird durch Hitze gebremst."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’onglet GPU montre quels processus utilisent le GPU, avec sa puissance et sa mémoire. Un GPU occupé à faible puissance attend souvent la mémoire ou est bridé par la chaleur."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "На вкладке GPU видно, какие процессы его используют, а также мощность и память. Если GPU занят при низкой мощности, он часто ждёт память или ограничен нагревом."
           }
         }
       }

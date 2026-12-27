@@ -33,7 +33,9 @@ The foreground uses fixed time intervals. Each has a sample-weighted average,
 an observed minimum, and an observed maximum for hover and summary statistics.
 The line joins averages with straight segments. Its interval does not change
 when the chart gets wider. The legend identifies that interval beside
-"Average" and shows a translucent swatch for "Recorded range".
+"Average" and shows a translucent swatch for "Recorded range". The Dashboard has one
+legend for the page, because all its charts use the same interval. A chart states
+a limit of its own data under the chart itself.
 
 A mean near the minimum can be correct. For example, nine readings of 10% and
 one of 90% have an average of 18% and a range of 10% to 90%. The high reading
@@ -153,13 +155,13 @@ memory therefore has a derived value and a limitation note, not made-up bounds.
 
 ## Hover and inspect
 
-Every Dashboard time chart, including the six headline strips, has a hover
+Every Dashboard time chart, including the card strips, has a hover
 readout. It shows the interval's dates and times, every series' average and
 known bounds, sample count, source resolution, and any missing reading.
 It also marks partial intervals at the window edges. A native popover keeps the text
 outside narrow chart bounds.
 
-Every card and panel has a detail view. The six headline cards open on click.
+Every card and panel has a detail view. The cards open on click.
 Other panels have a title action and an expand icon. Details capture data at
 the open action and then remain still. The sampler continues to run. Charts
 retain the exact same intervals and data in a larger, axed view, with range

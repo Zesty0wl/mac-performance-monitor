@@ -74,12 +74,27 @@ struct TrendSnapshotChart: NSViewRepresentable {
 
 struct TrendStatisticsCaption: View {
     let model: TrendModel
+    /// Off where the page has one legend for all its charts. The limits of this
+    /// chart's own data still show.
+    var showsLegend = true
+
+    /// Whether this would draw anything, so a page can leave it out entirely.
+    var isEmpty: Bool {
+        !showsLegend && model.statisticsNote == nil
+            && !model.series.contains {
+                TrendStatistics.hasUnknown($0.column.lows, column: $0.column)
+                    || TrendStatistics.hasUnknown($0.column.highs, column: $0.column)
+                    || TrendStatistics.hasUnknown($0.column.weights, column: $0.column)
+            }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) { legend }
-                VStack(alignment: .leading, spacing: 4) { legend }
+            if showsLegend {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) { legend }
+                    VStack(alignment: .leading, spacing: 4) { legend }
+                }
             }
             if model.series.contains(where: { series in
                 TrendStatistics.hasUnknown(series.column.lows, column: series.column)

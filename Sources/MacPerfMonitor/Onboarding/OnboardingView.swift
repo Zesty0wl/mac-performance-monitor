@@ -2,11 +2,10 @@ import AppKit
 import MacPerfMonitorCore
 import SwiftUI
 
-/// The first-run education flow (PRD 8.9). Three short, skippable screens that
-/// teach the pressure-first mental model: free RAM is not the metric, cached
-/// files are good, and sustained compression and swap are the real signals.
-/// Re-openable any time from the menu, so it is a calm explainer rather than a
-/// gate.
+/// The first-run flow. Three short, skippable screens on what the app is for: how
+/// the Mac is doing now, what happened earlier, and the one figure people most
+/// often misread, free memory. Re-openable any time from the menu, so it is a
+/// calm explainer rather than a gate.
 struct OnboardingView: View {
     @EnvironmentObject private var onboarding: OnboardingState
     @Environment(\.dismiss) private var dismiss
@@ -212,23 +211,26 @@ struct OnboardingPage {
             OnboardingPage(
                 symbol: "gauge.with.dots.needle.50percent",
                 tint: .green,
-                title: "Watch pressure, not free RAM",
-                body:
-                    "On Apple silicon, almost no RAM is ever “free”, and that is normal. macOS keeps memory busy on purpose. What matters is memory pressure: how hard the system is working to keep up. \(AppInfo.displayName) puts that front and centre."
+                title: t("See how your Mac is doing"),
+                body: t(
+                    "The Dashboard says whether your Mac is running normally and shows its processor, GPU, memory, network, disk and temperature together. The apps using the most are listed beside them."
+                )
             ),
             OnboardingPage(
-                symbol: "externaldrive.badge.checkmark",
-                tint: .teal,
-                title: "Cached files are a good thing",
-                body:
-                    "Much of your “used” memory is cached files: recently used data kept around to make things fast. macOS hands it back the instant something needs it. \(AppInfo.displayName) shows cached files in a calm colour so you know it is working for you, not against you."
+                symbol: "chart.xyaxis.line",
+                tint: .blue,
+                title: t("Go back to when it slowed down"),
+                body: t(
+                    "%@ can keep a history on this Mac. In Explorer, click a spike to see which processes were busy at that moment, on this Mac or on others you pair on your network.",
+                    AppInfo.displayName)
             ),
             OnboardingPage(
-                symbol: "arrow.down.circle",
+                symbol: "memorychip",
                 tint: .orange,
-                title: "Compression and swap are the real signals",
-                body:
-                    "When pressure stays high, macOS compresses memory and then writes to swap. A little is fine; a lot, sustained, is the sign that something is asking for too much. \(AppInfo.displayName) watches these trends and points to the process responsible."
+                title: t("Full memory is normal"),
+                body: t(
+                    "macOS keeps memory busy on purpose and gives cached files back when something needs the space. Little free memory is not a problem. Pressure that stays high is, and %@ tells you when that happens.",
+                    AppInfo.displayName)
             ),
         ]
     }
@@ -424,7 +426,7 @@ private struct OnboardingModeStep: View {
                 OnboardingToggleRow(
                     symbol: "internaldrive", title: "Record history",
                     subtitle:
-                        "Keep a local history so the charts can look back, and the leak board and pressure events work.",
+                        "Keep a local history so charts can look back and Insights can spot changes.",
                     isOn: $components.historyLogging)
             }
             .padding(.top, 4)

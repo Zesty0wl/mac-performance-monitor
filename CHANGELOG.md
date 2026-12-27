@@ -23,6 +23,16 @@ Notable changes to Mac Performance Monitor. This project follows
 
 ### Changed
 
+- **A Dashboard for the whole Mac.** One line says whether the Mac is running
+  normally or what is wrong, and names the app behind it when one stands out,
+  using the same limits as the alerts. The cards now cover CPU, GPU, memory,
+  network, disk and temperature, there is a GPU chart, and a list of what is
+  using the Mac adds up each app's processes. The memory figures moved below,
+  beside the pressure chart. Explanations are behind an info button, and most
+  charts open in Explorer over the same time.
+
+- **The welcome screens cover the whole app,** not only memory pressure.
+
 - **Explorer shows more and says more.** Every chart has its newest value, or its
   value at the pointer, beside the title. The inspector lists them all, and after
   a click on a chart, the processes that were busiest at that moment, ready to

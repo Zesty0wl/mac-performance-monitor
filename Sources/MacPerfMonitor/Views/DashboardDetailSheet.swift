@@ -5,7 +5,7 @@ import SwiftUI
 /// The panel identity is shared by its header action and its detail sheet.
 /// Headline metric cards keep their own, shared MetricCard detail path.
 enum DashboardDetailKind: String {
-    case pressure, processor, network, disk, cores, cpuUsage, composition, thermals, topCPU, topDisk
+    case pressure, processor, network, disk, cores, gpu, composition, thermals, topCPU, topDisk
 
     var title: String {
         switch self {
@@ -15,7 +15,7 @@ enum DashboardDetailKind: String {
         case .disk: return t("Physical disk")
         case .cores: return t("CPU cores")
         case .composition: return t("Memory composition")
-        case .cpuUsage: return t("CPU usage")
+        case .gpu: return t("GPU")
         case .thermals: return t("Thermals")
         case .topCPU: return t("Top CPU processes")
         case .topDisk: return t("Top disk processes")
@@ -25,7 +25,8 @@ enum DashboardDetailKind: String {
     var systemImage: String {
         switch self {
         case .pressure: return "gauge.with.dots.needle.50percent"
-        case .processor, .cores, .cpuUsage: return "cpu"
+        case .processor, .cores: return "cpu"
+        case .gpu: return "display"
         case .network: return "network"
         case .disk: return "internaldrive"
         case .composition: return "chart.bar.fill"
@@ -42,9 +43,12 @@ enum DashboardDetailKind: String {
         case .pressure:
             return
                 "The pressure index describes how hard macOS is working to meet memory demand. It is not the percentage of RAM in use. The kernel's normal, warning, and critical states anchor the scale."
-        case .processor, .cpuUsage:
+        case .processor:
             return
                 "Total CPU is the share of all logical cores in use, from 0 to 100%. High use can be healthy during demanding work. A narrow range means steady demand; a wide range means bursts."
+        case .gpu:
+            return
+                "The share of time the GPU was busy, from 0 to 100%. Games, video, windows on screen and local AI models all use it. The same figure on a larger GPU is more work."
         case .network:
             return
                 "Download and upload show the bytes transferred each second across physical network interfaces. They measure traffic, not your connection's maximum speed. The two directions have separate averages and ranges."
@@ -74,9 +78,12 @@ enum DashboardDetailKind: String {
         case .pressure:
             return
                 "Compare sustained pressure with compressed memory and swap. Use the Processes tab to find large or growing footprints. A short spike is different from pressure that stays high."
-        case .processor, .cpuUsage:
+        case .processor:
             return
                 "Compare the mean with the observed range, then inspect CPU cores and Top CPU processes. Load averages describe queued or running work, not a percentage. Compare them with the machine's core count."
+        case .gpu:
+            return
+                "Use the GPU tab to see which processes are using the GPU, with its power and memory. A GPU that stays busy while its power is low is often waiting for memory or being held back by heat."
         case .network:
             return
                 "Hover an interval to compare download and upload. Check for downloads, backups, or sync activity at the same time. Enable per-app network tracking in Settings when you need attribution."
@@ -106,9 +113,12 @@ enum DashboardDetailKind: String {
         case .pressure:
             return
                 "macOS memory pressure selects the band: normal 0-33, warning 34-66, or critical 67-100. Compression, swap, and their growth place the index within that band. The chart summarizes recorded samples, not a percentage of allocated bytes."
-        case .processor, .cpuUsage:
+        case .processor:
             return
                 "CPU use comes from changes in the kernel's per-core time counters. Busy time includes user and system work. The timeline uses recorded samples; the Dashboard's current numeric readouts are smoothed and are not selected-range means."
+        case .gpu:
+            return
+                "The graphics driver reports device utilization. A gap means it gave no reading then, not that the GPU was idle."
         case .network:
             return
                 "The sampler divides changes in received and sent byte counters by elapsed time, then sums physical interfaces. Units are bytes per second, not bits per second. Current readouts are smoothed; the chart summarizes recorded rates."

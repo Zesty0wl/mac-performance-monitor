@@ -230,9 +230,10 @@ boxes. Capture details are in the [release checklist](docs/release-checklist.md)
 
 ### Dashboard
 
-The current overview: pressure, memory, CPU, network, disk, and thermal trends.
+Whether the Mac is running normally, what each part of it is doing, and which
+apps are using it.
 
-[![Dashboard with memory cards, a memory pressure chart, CPU cores and memory composition](docs/images/dashboard.png)](docs/images/dashboard.png)
+[![Dashboard with a health line, a card for each part of the Mac, charts, and the apps in use](docs/images/dashboard.png)](docs/images/dashboard.png)
 
 ### Processes
 

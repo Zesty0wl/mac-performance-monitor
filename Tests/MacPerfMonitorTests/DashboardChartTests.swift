@@ -65,6 +65,58 @@ final class DashboardChartTests: XCTestCase {
             StoredHistoryWindow("historyRange.disk", store: defaults).wrappedValue, .thirtyMinutes)
     }
 
+    /// Set `MACPERF_DASHBOARD_ARTIFACTS` to a folder to draw the whole page, with
+    /// live readings from the Mac running the tests.
+    func testNativeDashboardScreenshots() async throws {
+        guard let directory = ProcessInfo.processInfo.environment["MACPERF_DASHBOARD_ARTIFACTS"]
+        else { return }
+        _ = NSApplication.shared
+        let sampler = SamplerModel(persistenceEnabled: false)
+        let state = AppState()
+        state.mainWindowOpen = true
+        state.mainWindowVisible = true
+        sampler.addProcessConsumer()
+        sampler.start()
+        defer { sampler.stop() }
+        var windows: [(NSWindow, NSView, String)] = []
+        for (width, height, appearance) in [
+            (1400.0, 1330.0, NSAppearance.Name.aqua), (860, 1900, .aqua), (1800, 1250, .darkAqua),
+        ] {
+            let host = NSHostingView(
+                rootView: DashboardView(initialRange: .fiveMinutes)
+                    .environmentObject(state).environmentObject(sampler)
+                    .environment(\.samplerModel, sampler)
+                    .environmentObject(AppComponentsManager())
+                    .frame(width: width, height: height)
+                    .background(Color(nsColor: .windowBackgroundColor)))
+            host.sizingOptions = []
+            let window = NSWindow(
+                contentRect: CGRect(x: 100, y: 100, width: width, height: height),
+                styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: appearance)
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            windows.append((window, host, "dashboard-\(Int(width)).png"))
+        }
+        defer { windows.forEach { $0.0.close() } }
+        try await Task.sleep(for: .seconds(25))
+        for (window, host, name) in windows {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            func display(_ layer: CALayer) {
+                layer.displayIfNeeded()
+                for child in layer.sublayers ?? [] { display(child) }
+            }
+            if let layer = host.layer { display(layer) }
+            CATransaction.flush()
+            let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: image)
+            try XCTUnwrap(image.representation(using: .png, properties: [:])).write(
+                to: URL(fileURLWithPath: directory, isDirectory: true).appendingPathComponent(name))
+        }
+    }
+
     func testNativeRangePickerRestoresItsSelectionAndKeepsPreviewOverridesLocal() async throws {
         _ = NSApplication.shared
         let suite = "MacPerfMonitorTests.NativeRange.\(UUID().uuidString)"

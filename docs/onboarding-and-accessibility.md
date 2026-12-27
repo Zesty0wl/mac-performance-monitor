@@ -6,20 +6,17 @@ usable with VoiceOver, Dynamic Type, and Reduce Motion.
 
 ## First-run onboarding
 
-The PRD (section 8.9) asks for a short first-run flow that teaches the
-pressure-first mental model: "free RAM is not the metric, cached files are
-good, compression and swap under sustained pressure are the real signals", kept
-to two or three screens, skippable, and re-openable from Help.
+A short first-run flow says what the app is for. It is kept to three screens,
+skippable, and re-openable from Help:
 
-MacPerfMonitor ships exactly three screens, one per idea:
+1. **See how your Mac is doing.** The Dashboard, for every part of the Mac.
+2. **Go back to when it slowed down.** History and Explorer.
+3. **Full memory is normal.** Little free memory is not a problem; pressure that
+   stays high is.
 
-1. **Watch pressure, not free RAM.** On Apple silicon almost no RAM is ever
-   "free", and that is normal; what matters is memory pressure.
-2. **Cached files are a good thing.** macOS keeps memory busy on purpose;
-   cached file data is reclaimable, not waste.
-3. **Compression and swap are the real signals.** Under sustained pressure macOS
-   compresses and then swaps; a little is fine, a lot is the warning sign, and
-   MacPerfMonitor points to the process responsible.
+The first version taught memory pressure alone, on all three screens, from when
+the app was a memory monitor. It changed when the app had grown to cover the
+whole Mac; the one memory lesson worth keeping is the third screen.
 
 Design details:
 

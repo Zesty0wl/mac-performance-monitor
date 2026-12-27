@@ -3,14 +3,12 @@ import Combine
 import MacPerfMonitorCore
 import SwiftUI
 
-/// The dashboard tab (PRD section 8.2): a page header with the machine's
-/// identity and a single time-range control, the headline memory figures, then
-/// consistent bordered panels for the memory-pressure timeline, the processor,
-/// CPU use beside the live core grid, and the live memory composition. Swap is
-/// a headline card with the other memory figures. The range control drives every
-/// timeline (and the headline cards' trend sparklines); the composition and
-/// core grid are live. Suspected leaks are highlighted in the Processes list,
-/// not here.
+/// The dashboard tab: is this Mac all right, what is it doing, and what is
+/// doing it. A health line and one card for each part of the Mac lead, then the
+/// timelines in pairs, then memory in detail. The rail lists the apps in use
+/// beside the live cores, temperatures and memory composition. The range control
+/// drives every timeline and card strip; the rest is live. Suspected leaks are
+/// highlighted in the Processes list, not here.
 ///
 /// Architecture: the SwiftUI tree here is static chrome. Every live element,
 /// the six timelines, the card values and sparklines, the processor, network
@@ -33,8 +31,10 @@ struct DashboardView: View {
     }
     @State private var timeline = DashboardTimelineStore()
     @State private var loadedRange: HistoryWindow?
-    @State private var topDiskRanking: DashboardRanking?
-    @State private var topCPURanking: DashboardRanking?
+    @State private var now = DashboardNow()
+    @State private var ranking: DashboardRanking?
+    @AppStorage("dashboard.apps.metric") private var appMetric: AppUseMetric = .cpu
+    @AppStorage("dashboard.apps.overRange") private var appsOverRange = false
     @State private var detailSnapshot: DashboardDetailSnapshot?
 
     private let topology = CPUTopology.current
@@ -45,23 +45,26 @@ struct DashboardView: View {
 
     var body: some View {
         ScrollView {
-            // Primary timelines run down the wide main column; the core grid,
-            // CPU use and memory composition sit in the compact stats rail, so
-            // the page uses its horizontal space instead of one tall column.
             MainRailLayout {
                 pageHeader
+                DashboardHealthLine(
+                    now: now, openProcess: openProcess, openArea: openArea)
                 DashboardMetricCards(timeline: timeline, loading: awaitingData)
+                DashboardPair {
+                    processorPanel
+                    gpuPanel
+                }
+                DashboardPair {
+                    networkPanel
+                    diskPanel
+                }
                 pressurePanel
-                processorPanel
-                networkPanel
-                diskPanel
+                DashboardMemoryCards(timeline: timeline, loading: awaitingData)
             } rail: {
+                appsPanel
                 coresPanel
-                cpuUsagePanel
-                compositionPanel
                 thermalPanel
-                topCPUPanel
-                topDiskPanel
+                compositionPanel
             }
             .padding(20)
         }
@@ -74,13 +77,18 @@ struct DashboardView: View {
         }
         .onDisappear { model?.removeGPUConsumer() }
         .onChange(of: range) { reload() }
+        .onChange(of: appMetric) { reloadTopConsumers(force: true) }
+        .onChange(of: appsOverRange) { reloadTopConsumers(force: true) }
         // Consumer rankings follow the table cadence. Chart history does not
         // reload here: the window grows in place as samples land.
         .onReceive(tableTicks) { _ in
-            if appState.mainWindowVisible { reloadTopConsumers() }
+            guard appState.mainWindowVisible else { return }
+            refreshNow()
+            reloadTopConsumers()
         }
         .onReceive(liveTicks) { _ in
             guard let model else { return }
+            if let system = model.liveSystem { now.add(system) }
             // Collect even while the window is covered, and only skip the
             // drawing. Stopping the collection left a hole in the line for
             // however long the window was hidden, which the next reload then
@@ -108,6 +116,38 @@ struct DashboardView: View {
         model?.liveTick.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()
     }
 
+    private func refreshNow(force: Bool = false) {
+        guard let model else { return }
+        // A process that was just force quit stays in the list for a while.
+        let gone = model.terminatedProcessIDs
+        now.refresh(
+            processes: model.displayProcesses.filter { !gone.contains($0.id) },
+            system: model.liveSystem, limits: AlertSettings().config, force: force)
+    }
+
+    // MARK: - Where things lead
+
+    private func openProcess(_ identity: ProcessIdentity) {
+        appState.navigationTarget = identity
+    }
+
+    private func openArea(_ area: AskArea) {
+        switch area {
+        case .graphics: openExplorer(["gpu", "power"])
+        case .memory: openExplorer(["pressure", "swap"])
+        case .heat: openExplorer(["die", "cpu"])
+        case .storage: appState.requestedMainTab = .diskUsage
+        default: openExplorer(["cpu"])
+        }
+    }
+
+    /// The same charts over the same time, in Explorer.
+    private func openExplorer(_ lanes: [String]) {
+        let end = Date()
+        appState.explorerFocus = AskChartLink(
+            title: "", laneIDs: lanes, start: end.addingTimeInterval(-range.seconds), end: end)
+    }
+
     // MARK: - Page header
 
     /// The machine's identity on the left and the shared time-range control on
@@ -124,10 +164,6 @@ struct DashboardView: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
-                Text("HISTORY")
-                    .font(.caption2.weight(.semibold))
-                    .tracking(0.6)
-                    .foregroundStyle(.tertiary)
                 Picker("Range", selection: $range) {
                     ForEach(HistoryWindow.allCases) { r in Text(r.label).tag(r) }
                 }
@@ -136,6 +172,8 @@ struct DashboardView: View {
                 .labelsHidden()
                 .fixedSize()
                 .historyRangeGate()
+                // One legend for the page: every chart uses the same interval.
+                DashboardLegend(timeline: timeline)
             }
         }
     }
@@ -143,9 +181,17 @@ struct DashboardView: View {
     // MARK: - Panels
 
     private var pressurePanel: some View {
-        DashboardPanel(.pressure, detailEnabled: !awaitingData, detail: { showDetail(.pressure) }) {
+        DashboardPanel(
+            .pressure,
+            info:
+                "How hard macOS is working to keep memory available, from 0 to 100. It is not the share of memory in use. Swap and compression only matter when this stays high.",
+            detailEnabled: !awaitingData, explore: { openExplorer(["pressure", "memory"]) },
+            detail: { showDetail(.pressure) }
+        ) {
+            headerStat(nil, timeline.pressureFeedText, .labelColor, width: 70)
+        } content: {
             LiveTrendChart(feed: timeline.pressureFeed, scrubbable: true)
-                .frame(height: 180)
+                .frame(height: 120)
                 .chartReloading(awaitingData)
             DashboardStatisticsNote(timeline: timeline, feed: timeline.pressureFeed)
             DashboardHistoryNote(timeline: timeline, hasHistory: model?.hasHistory ?? false)
@@ -155,190 +201,171 @@ struct DashboardView: View {
     /// Smoothed read-outs so the figures settle; the timeline still plots raw
     /// history (real spikes intact).
     private var processorPanel: some View {
-        let hasClusters = topology.efficiencyCoreCount > 0 && topology.performanceCoreCount > 0
-        return DashboardPanel(
-            .processor, detailEnabled: !awaitingData, detail: { showDetail(.processor) }
+        DashboardPanel(
+            .processor,
+            info:
+                "Live values are smoothed, not selected-range means. Total CPU is the share of all cores in use, 0-100%. Per-process CPU uses one core as 100%, so multi-threaded work can exceed 100%.",
+            detailEnabled: !awaitingData, explore: { openExplorer(["cpu", "load"]) },
+            detail: { showDetail(.processor) }
         ) {
-            LiveTrendChart(feed: timeline.cpuFeed, scrubbable: true)
-                .frame(height: 160)
-                .chartReloading(awaitingData)
-            DashboardStatisticsNote(timeline: timeline, feed: timeline.cpuFeed)
-
-            Divider().opacity(0.5)
-
-            HStack(alignment: .top, spacing: 24) {
-                liveStat("Live total", timeline.cpuTotalFeed, .labelColor)
-                if hasClusters {
-                    liveStat(
-                        "Live performance", timeline.cpuPerformanceFeed,
-                        NSColor(CoreKind.performance.accent))
-                    liveStat(
-                        "Live efficiency", timeline.cpuEfficiencyFeed,
-                        NSColor(CoreKind.efficiency.accent))
-                }
-                liveStat("Live load (1 min)", timeline.loadAverageFeed, .labelColor)
-                Spacer(minLength: 0)
-            }
-
-            dashboardFootnote(
-                "Live values are smoothed, not selected-range means. Total CPU is the share of all cores in use, 0-100%. Per-process CPU uses one core as 100%, so multi-threaded work can exceed 100%."
-            )
+            headerStat("Load", timeline.loadAverageFeed, .secondaryLabelColor)
+            headerStat(nil, timeline.cpuTotalFeed, .labelColor, width: 46)
+        } content: {
+            chart(timeline.cpuFeed)
         }
     }
 
-    /// The live per-core utilisation grid, in the rail rather than the Processor
-    /// panel: the bars read better in the narrower column, and it keeps the
-    /// Processor panel focused on the timeline and the headline read-outs.
+    private var gpuPanel: some View {
+        DashboardPanel(
+            .gpu,
+            info:
+                "The share of time the GPU was busy, 0-100%. A gap means the driver gave no reading, not that the GPU was idle. The GPU tab has power, memory and per-app use.",
+            detailEnabled: !awaitingData, explore: { openExplorer(["gpu", "power"]) },
+            detail: { showDetail(.gpu) }
+        ) {
+            headerStat(nil, timeline.gpuPowerFeed, .secondaryLabelColor, width: 64)
+            headerStat(nil, timeline.gpuUseFeed, .labelColor, width: 46)
+        } content: {
+            chart(timeline.gpuFeed)
+        }
+    }
+
+    @ViewBuilder
+    private func chart(_ feed: TrendFeed) -> some View {
+        LiveTrendChart(feed: feed, scrubbable: true)
+            .frame(height: 140)
+            .chartReloading(awaitingData)
+        DashboardStatisticsNote(timeline: timeline, feed: feed)
+    }
+
+    /// A live figure in a panel's title row, so the chart below keeps the space.
+    private func headerStat(
+        _ label: LocalizedStringKey?, _ feed: TextFeed, _ tint: NSColor, width: CGFloat = 40
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if let label { Text(label).font(.caption).foregroundStyle(.secondary) }
+            LiveText(
+                feed: feed, font: .monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
+                color: tint, alignment: .right
+            )
+            .frame(width: width)
+        }
+    }
+
+    /// The live per-core utilisation grid, in the rail: the bars read better in
+    /// the narrower column.
     private var coresPanel: some View {
-        DashboardPanel(.cores, detail: { showDetail(.cores) }) {
+        DashboardPanel(
+            .cores,
+            info: "Live use of each logical core. Hover for its current percentage and core type.",
+            detail: { showDetail(.cores) }
+        ) {
+        } content: {
             CoreGridSurface(feed: timeline.coreFeed)
-            dashboardFootnote(
-                "Live use of each logical core. Hover for its current percentage and core type.")
         }
     }
 
     private var compositionPanel: some View {
-        DashboardPanel(.composition, detail: { showDetail(.composition) }) {
+        DashboardPanel(
+            .composition,
+            info:
+                "Current RAM breakdown, not a range average. Hover a segment or legend item for exact values.",
+            detail: { showDetail(.composition) }
+        ) {
+        } content: {
             TaxonomySurface(feed: timeline.taxonomyFeed)
-            dashboardFootnote(
-                "Current RAM breakdown, not a range average. Hover a segment or legend item for exact values."
-            )
         }
     }
 
     private var networkPanel: some View {
-        DashboardPanel(.network, detailEnabled: !awaitingData, detail: { showDetail(.network) }) {
-            HStack(spacing: 24) {
-                networkStat(
-                    "Live download", timeline.downloadFeed, NetworkStyle.download,
-                    NetworkStyle.downSymbol)
-                networkStat(
-                    "Live upload", timeline.uploadFeed, NetworkStyle.upload, NetworkStyle.upSymbol)
-                Spacer(minLength: 0)
-            }
-            LiveTrendChart(feed: timeline.networkFeed, scrubbable: true)
-                .frame(height: 150)
-                .chartReloading(awaitingData)
-            DashboardStatisticsNote(timeline: timeline, feed: timeline.networkFeed)
-            dashboardFootnote(
-                "Live rates are smoothed, not selected-range means. Traffic covers physical network interfaces. Enable per-app network tracking in Settings to see which apps are responsible."
-            )
-        }
-    }
-
-    private func networkStat(
-        _ label: LocalizedStringKey, _ feed: TextFeed, _ tint: Color, _ symbol: String
-    )
-        -> some View
-    {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: symbol).foregroundStyle(tint).imageScale(.small)
-            liveStat(label, feed, NSColor(tint))
-        }
-    }
-
-    /// CPU use over the selected range, right under the live core grid, so
-    /// the rail pairs "now" with "lately". Shares the Processor panel's feed.
-    private var cpuUsagePanel: some View {
-        DashboardPanel(.cpuUsage, detailEnabled: !awaitingData, detail: { showDetail(.cpuUsage) }) {
-            LiveTrendChart(feed: timeline.cpuFeed, scrubbable: true)
-                .frame(height: 140)
-                .chartReloading(awaitingData)
-            DashboardStatisticsNote(timeline: timeline, feed: timeline.cpuFeed)
-            dashboardFootnote(
-                "Share of all cores in use over the selected range, 0-100%. The cores above show each core right now."
-            )
+        DashboardPanel(
+            .network,
+            info:
+                "Live rates are smoothed, not selected-range means. Traffic covers physical network interfaces. Enable per-app network tracking in Settings to see which apps are responsible.",
+            detailEnabled: !awaitingData, explore: { openExplorer(["network"]) },
+            detail: { showDetail(.network) }
+        ) {
+            directionStat(
+                "Live download", NetworkStyle.downSymbol, timeline.downloadFeed,
+                NetworkStyle.download)
+            directionStat(
+                "Live upload", NetworkStyle.upSymbol, timeline.uploadFeed, NetworkStyle.upload)
+        } content: {
+            chart(timeline.networkFeed)
         }
     }
 
     private var diskPanel: some View {
-        DashboardPanel(.disk, detailEnabled: !awaitingData, detail: { showDetail(.disk) }) {
-            HStack(spacing: 24) {
-                liveStat("Live read", timeline.diskReadFeed, NSColor(DiskStyle.read))
-                liveStat("Live write", timeline.diskWriteFeed, NSColor(DiskStyle.write))
-                liveStat("Live IOPS", timeline.iopsFeed, .labelColor)
-                Spacer(minLength: 0)
-            }
-            LiveTrendChart(feed: timeline.diskFeed, scrubbable: true)
-                .frame(height: 150)
-                .chartReloading(awaitingData)
-            DashboardStatisticsNote(timeline: timeline, feed: timeline.diskFeed)
-            dashboardFootnote(
-                "Live throughput is smoothed, not a selected-range mean. Physical traffic covers real internal and external disks; disk images are excluded. IOPS counts operations per second."
-            )
-        }
-    }
-
-    private var topDiskPanel: some View {
         DashboardPanel(
-            .topDisk, detailEnabled: topDiskRanking?.range == range,
-            detail: { showDetail(.topDisk) }
+            .disk,
+            info:
+                "Live throughput is smoothed, not a selected-range mean. Physical traffic covers real internal and external disks; disk images are excluded. IOPS counts operations per second.",
+            detailEnabled: !awaitingData, explore: { openExplorer(["disk", "iops"]) },
+            detail: { showDetail(.disk) }
         ) {
-            if topDiskRanking?.range != range {
-                ProgressView().controlSize(.small)
-            } else if let ranking = topDiskRanking, !ranking.rows.isEmpty {
-                ForEach(ranking.rows.prefix(6)) { process in
-                    consumerRow(process, value: ByteFormat.rate(process.averageDisk))
-                }
-            } else {
-                Text("No attributed disk activity in this range.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            dashboardFootnote(
-                "Mean attributed read + write in the selected range. It may not add up to physical traffic. Open details for up to 20 processes."
-            )
+            directionStat("Live read", "arrow.down", timeline.diskReadFeed, DiskStyle.read)
+            directionStat("Live write", "arrow.up", timeline.diskWriteFeed, DiskStyle.write)
+        } content: {
+            chart(timeline.diskFeed)
         }
     }
 
-    private var topCPUPanel: some View {
+    /// One direction of a two-way rate, named by its arrow and its line's colour.
+    private func directionStat(
+        _ label: LocalizedStringKey, _ symbol: String, _ feed: TextFeed, _ tint: Color
+    ) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: symbol).font(.caption2.weight(.bold)).foregroundStyle(tint)
+            LiveText(
+                feed: feed, font: .monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
+                color: .labelColor
+            )
+            .frame(width: 74)
+        }
+        .help(label)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(label)
+    }
+
+    private var appsPanel: some View {
         DashboardPanel(
-            .topCPU, detailEnabled: topCPURanking?.range == range, detail: { showDetail(.topCPU) }
+            appMetric == .disk ? .topDisk : .topCPU, title: "What's using this Mac",
+            info:
+                "Now adds up every process working for an app. CPU is a percent of one core, so busy apps can exceed 100%. A range lists single processes by their recorded average. Click one to open it in Processes.",
+            detail: openApps
         ) {
-            if topCPURanking?.range != range {
-                ProgressView().controlSize(.small)
-            } else if let ranking = topCPURanking, !ranking.rows.isEmpty {
-                ForEach(ranking.rows.prefix(6)) { process in
-                    consumerRow(process, value: String(format: "%.1f%%", process.averageCPU))
-                }
-            } else {
-                Text("No recorded CPU activity in this range.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            dashboardFootnote(
-                "Mean CPU in the selected range, as a percent of one core. Multi-threaded work can exceed 100%. Open details for up to 20 processes."
-            )
+        } content: {
+            DashboardAppsList(
+                now: now, range: range,
+                recorded: ranking.flatMap {
+                    $0.range == range && $0.metric == appMetric ? $0.rows : nil
+                }, metric: $appMetric, showsRange: $appsOverRange, open: openProcess)
         }
     }
 
-    private func consumerRow(_ process: ProcessConsumer, value: String) -> some View {
-        HStack(spacing: 7) {
-            Image(
-                nsImage: ProcessIconProvider.shared.icon(
-                    forPath: process.executablePath)
-            )
-            .resizable()
-            .frame(width: 16, height: 16)
-            Text(process.labeledName)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer()
-            Text(value)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+    /// The longer list: the range's top twenty, or every process there is.
+    private func openApps() {
+        if appsOverRange, appMetric == .cpu || appMetric == .disk {
+            showDetail(appMetric == .cpu ? .topCPU : .topDisk)
+        } else {
+            appState.requestedMainTab = .processes
         }
-        .padding(.vertical, 2)
-        .help(t("%1$@: %2$@", process.labeledName, value))
     }
 
     /// Die temperature over the selected range with the current read-outs, the
     /// dashboard-compact sibling of the Energy tab's Thermals section (which
     /// keeps the fan chart and the throttling log).
     private var thermalPanel: some View {
-        DashboardPanel(.thermals, detailEnabled: !awaitingData, detail: { showDetail(.thermals) }) {
+        DashboardPanel(
+            .thermals,
+            info:
+                "CPU die is orange; GPU die is red. A gap means an unavailable sensor reading, not zero. macOS reports thermal state separately; missing data is not treated as nominal.",
+            detailEnabled: !awaitingData, explore: { openExplorer(["die", "fans"]) },
+            detail: { showDetail(.thermals) }
+        ) {
+        } content: {
             LiveTrendChart(feed: timeline.thermalFeed, scrubbable: true)
-                .frame(height: 140)
+                .frame(height: 110)
                 .chartReloading(awaitingData)
             DashboardStatisticsNote(timeline: timeline, feed: timeline.thermalFeed)
             HStack(alignment: .top, spacing: 12) {
@@ -353,9 +380,6 @@ struct DashboardView: View {
                 liveStat("Live thermal state", timeline.thermalStateFeed, .labelColor, width: 112)
                 Spacer(minLength: 0)
             }
-            dashboardFootnote(
-                "CPU die is orange; GPU die is red. A gap means an unavailable sensor reading, not zero. macOS reports thermal state separately; missing data is not treated as nominal."
-            )
         }
     }
 
@@ -416,7 +440,7 @@ struct DashboardView: View {
                 fact("Compressed memory", bytes(system?.compressed)),
                 fact("Swap used", bytes(system?.swapUsed)),
             ]
-        case .processor, .cpuUsage:
+        case .processor:
             content = .trend(timeline.cpuFeed.model)
             facts = [
                 fact("Current total CPU (smoothed)", timeline.cpuTotalFeed.text),
@@ -431,6 +455,13 @@ struct DashboardView: View {
             if topology.efficiencyCoreCount > 0 {
                 facts.append(fact("Efficiency CPU (smoothed)", timeline.cpuEfficiencyFeed.text))
             }
+        case .gpu:
+            content = .trend(timeline.gpuFeed.model)
+            facts = [
+                fact("GPU utilization", number(system?.gpuUtilization, format: "%.1f%%")),
+                fact("GPU power", number(system?.gpuPowerWatts, format: "%.2f W")),
+                fact("GPU memory", bytes(system?.gpuMemoryBytes)),
+            ]
         case .network:
             content = .trend(timeline.networkFeed.model)
             facts = [
@@ -486,9 +517,7 @@ struct DashboardView: View {
                 fact("Raw inactive memory", bytes(system?.inactive)),
             ]
         case .topCPU, .topDisk:
-            guard let ranking = kind == .topCPU ? topCPURanking : topDiskRanking,
-                ranking.range == range
-            else { return }
+            guard let ranking, ranking.range == range, ranking.metric == appMetric else { return }
             content = .processes(ranking.rows)
             dataTimestamp = ranking.loadedAt
             facts = [
@@ -515,9 +544,11 @@ struct DashboardView: View {
                 pts, span: requested.seconds, storedSpacing: Self.storedSpacing(requested),
                 live: model.liveSystem, cpu: model.smoothedCPU, liveCPU: model.liveCPU,
                 totalRAM: model.liveSystem?.totalRAM ?? model.latest?.system.totalRAM ?? 0)
+            self.now.seed(pts)
+            self.refreshNow(force: true)
             self.loadedRange = requested
         }
-        reloadTopConsumers(window: requested)
+        reloadTopConsumers(force: true)
     }
 
     /// The coarsest spacing the loaded rows legitimately have: nothing beyond
@@ -537,22 +568,18 @@ struct DashboardView: View {
     @State private var lastTopConsumersReload = Date.distantPast
     private static let topConsumersInterval: TimeInterval = 60
 
-    private func reloadTopConsumers(window: HistoryWindow? = nil) {
-        guard let model else { return }
-        let requested = window ?? range
+    private func reloadTopConsumers(force: Bool = false) {
+        guard let model, appsOverRange, let recorded = appMetric.recorded else { return }
+        let requested = range
+        let metric = appMetric
         let now = Date()
-        if window == nil, now.timeIntervalSince(lastTopConsumersReload) < Self.topConsumersInterval
-        {
-            return
-        }
+        guard force || now.timeIntervalSince(lastTopConsumersReload) >= Self.topConsumersInterval
+        else { return }
         lastTopConsumersReload = now
-        model.loadTopConsumers(window: requested, metric: .averageDisk, limit: 20) { rows in
-            guard self.range == requested else { return }
-            self.topDiskRanking = DashboardRanking(range: requested, loadedAt: Date(), rows: rows)
-        }
-        model.loadTopConsumers(window: requested, metric: .averageCPU, limit: 20) { rows in
-            guard self.range == requested else { return }
-            self.topCPURanking = DashboardRanking(range: requested, loadedAt: Date(), rows: rows)
+        model.loadTopConsumers(window: requested, metric: recorded, limit: 20) { rows in
+            guard self.range == requested, self.appMetric == metric else { return }
+            self.ranking = DashboardRanking(
+                range: requested, metric: metric, loadedAt: Date(), rows: rows)
         }
     }
 }
@@ -561,6 +588,7 @@ struct DashboardView: View {
 
 private struct DashboardRanking {
     let range: HistoryWindow
+    let metric: AppUseMetric
     let loadedAt: Date
     let rows: [ProcessConsumer]
 }
@@ -643,6 +671,16 @@ private final class DashboardTimelineStore: ObservableObject {
     let networkFeed = TrendFeed()
     let diskFeed = TrendFeed()
     let thermalFeed = TrendFeed()
+    let gpuFeed = TrendFeed()
+    let gpuUseFeed = TextFeed(t("Unavailable"))
+    let gpuPowerFeed = TextFeed("")
+    let pressureFeedText = TextFeed()
+    /// One per part of the Mac, in `DashboardCards.readings` order.
+    let partFeeds: [MetricCardFeed] = (0..<6).map { _ in MetricCardFeed() }
+    private(set) var partTemplates: [MetricCardData] = []
+    private var latestCPU: CPUSample?
+    private var latestNetwork: (inBytesPerSec: Double, outBytesPerSec: Double)?
+    private var latestDisk: (readBytesPerSec: Double, writeBytesPerSec: Double)?
     /// One per memory card, in `MemoryMetrics.cards` order.
     let cardFeeds: [MetricCardFeed] = (0..<6).map { _ in MetricCardFeed() }
     /// The cards' static parts, with their feeds attached. Rebuilt per range.
@@ -675,6 +713,7 @@ private final class DashboardTimelineStore: ObservableObject {
         thermalNeedsRefresh = true
         latestSystem = live
         pressureLevel = live?.pressureLevel
+        latestCPU = cpu
         if let live {
             window.append(Self.point(from: live))
             appendThermalPoint(live)
@@ -698,6 +737,11 @@ private final class DashboardTimelineStore: ObservableObject {
                 return template
             }
         publishCharts(resetDomains: true)
+        partTemplates = partReadings().enumerated().map { index, reading in
+            var card = reading.card
+            card.live = partFeeds[index]
+            return card
+        }
         publishReadouts(
             cpu: cpu, liveCPU: liveCPU, networkRates: nil, diskRates: nil, disk: nil)
         if window.count >= 2, !hasEnoughHistory { hasEnoughHistory = true }
@@ -719,6 +763,9 @@ private final class DashboardTimelineStore: ObservableObject {
         cpuLevel = CPULevel(fraction: cpu?.totalUsage ?? 0)
         if totalRAM == 0, system.totalRAM > 0 { totalRAM = system.totalRAM }
         appendThermalPoint(system)
+        latestCPU = cpu
+        latestNetwork = networkRates
+        latestDisk = diskRates
         guard publish else { return }
         refreshAutoDomains()
         publishCharts()
@@ -745,13 +792,14 @@ private final class DashboardTimelineStore: ObservableObject {
             .networkInBytesPerSec, .networkOutBytesPerSec, .networkInPeak, .networkOutPeak,
         ])
         if reset || networkPeak > networkYDomain.upperBound {
-            networkYDomain = 0...MenuChart.niceUpperBound(max(networkPeak * 1.25, 1_024))
+            networkYDomain =
+                0...LiveChartGeometry.binaryNiceCeiling(max(networkPeak * 1.1, 1_024))
         }
         let diskPeak = peak([
             .diskReadBytesPerSec, .diskWriteBytesPerSec, .diskReadPeak, .diskWritePeak,
         ])
         if reset || diskPeak > diskYDomain.upperBound {
-            diskYDomain = 0...MenuChart.niceUpperBound(max(diskPeak * 1.25, 1_048_576))
+            diskYDomain = 0...LiveChartGeometry.binaryNiceCeiling(max(diskPeak * 1.1, 1_048_576))
         }
     }
 
@@ -793,6 +841,9 @@ private final class DashboardTimelineStore: ObservableObject {
         cpuFeed.publish(
             Self.cpuModel(window, domain: domain, gap: gap, interval: statisticsInterval),
             replacingHistory: resetDomains)
+        gpuFeed.publish(
+            Self.gpuModel(window, domain: domain, gap: gap, interval: statisticsInterval),
+            replacingHistory: resetDomains)
         networkFeed.publish(
             Self.networkModel(
                 window, domain: domain, yDomain: networkYDomain, gap: gap,
@@ -820,6 +871,10 @@ private final class DashboardTimelineStore: ObservableObject {
                 : previous
         }
         thermal.xDomain = domain
+        // Whole degrees on the axis: the rail has no room for tenths, and the
+        // hover read-out has them.
+        thermal.detailFormat = thermal.yFormat
+        thermal.yFormat = { TemperatureFormat.label($0) }
         thermal.statisticsInterval = statisticsInterval
         thermal.showsTimeAxis = true
         thermal.plotBorder = true
@@ -835,6 +890,15 @@ private final class DashboardTimelineStore: ObservableObject {
         }
         thermalFeed.publish(thermal, replacingHistory: resetDomains)
         thermalNeedsRefresh = false
+        for (feed, reading) in zip(partFeeds, partReadings()) {
+            feed.publish(
+                value: reading.card.value, tint: NSColor(reading.card.tint),
+                column: reading.column, scale: reading.scale, xDomain: domain,
+                yDomain: reading.domain, peak: reading.peak,
+                statisticsInterval: statisticsInterval, gapThreshold: gap,
+                name: t(reading.card.label), format: reading.format,
+                statisticsNote: reading.note, replacingHistory: resetDomains)
+        }
         let cards = MemoryMetrics.cards(
             system: latestSystem, window: window, scale: memoryScale, includeSamples: false)
         for (index, pair) in zip(cardFeeds, cards).enumerated() {
@@ -858,6 +922,29 @@ private final class DashboardTimelineStore: ObservableObject {
                     )
                     : nil, replacingHistory: resetDomains)
         }
+    }
+
+    private func partReadings() -> [DashboardCards.Reading] {
+        func rates(_ column: LiveColumn) -> Double {
+            column.values.lazy.filter(\.isFinite).max() ?? 0
+        }
+        // The combined strips share the charts' ceilings, unless both directions
+        // together go past them.
+        let network = rates(
+            DashboardCards.sum(window, [.networkInBytesPerSec, .networkOutBytesPerSec]))
+        let disk = rates(DashboardCards.sum(window, [.diskReadBytesPerSec, .diskWriteBytesPerSec]))
+        return DashboardCards.readings(
+            system: latestSystem, cpu: latestCPU, networkRates: latestNetwork,
+            diskRates: latestDisk, window: window,
+            temperature: thermalFeed.model.series.first?.column
+                ?? LiveColumn(times: [], values: []),
+            scale: .init(
+                memory: 0...max(1, Double(totalRAM)),
+                network:
+                    0...max(
+                        networkYDomain.upperBound, LiveChartGeometry.binaryNiceCeiling(network)),
+                disk: 0...max(diskYDomain.upperBound, LiveChartGeometry.binaryNiceCeiling(disk)),
+                temperature: thermalFeed.model.yDomain ?? 20...100))
     }
 
     /// The figures around the charts: processor, network and disk read-outs,
@@ -889,6 +976,12 @@ private final class DashboardTimelineStore: ObservableObject {
             iopsFeed.publish(
                 "\(Int((disk.readOperationsPerSec + disk.writeOperationsPerSec).rounded()))")
         }
+        gpuUseFeed.publish(
+            latestSystem?.gpuUtilization.map { percent($0 / 100) } ?? t("Unavailable"))
+        gpuPowerFeed.publish(
+            latestSystem?.gpuPowerWatts.map { String(format: "%.1f W", $0) } ?? "")
+        pressureFeedText.publish(
+            latestSystem.map { String(format: "%.0f / 100", $0.pressurePercent) } ?? "--")
         if let system = latestSystem {
             taxonomyFeed.publish(slices: TaxonomyBreakdown.compute(system), total: system.totalRAM)
         }
@@ -969,6 +1062,37 @@ private final class DashboardTimelineStore: ObservableObject {
             model.accessibilityValue = t(
                 "Latest recorded total CPU %1$@ percent. Hover for interval averages and ranges.",
                 String(format: "%.1f", latest * 100))
+        } else {
+            model.accessibilityValue = "No data yet."
+        }
+        return model
+    }
+
+    private static func gpuModel(
+        _ window: SystemHistoryWindow, domain: ClosedRange<Date>?,
+        gap: TimeInterval, interval: TimeInterval
+    ) -> TrendModel {
+        let column = LiveColumn(
+            window, .gpuUtilizationRecorded, peak: .gpuUtilizationRecordedPeak,
+            minimum: .gpuUtilizationRecordedMinimum)
+        var model = TrendModel()
+        model.series = [
+            TrendSurfaceSeries(column: column, color: .teal, name: t("GPU utilization"))
+        ]
+        model.xDomain = domain
+        model.gapThreshold = gap
+        model.statisticsInterval = interval
+        model.yDomain = 0...100
+        model.yFormat = { String(format: "%.0f%%", $0) }
+        model.detailFormat = { String(format: "%.2f%%", $0) }
+        model.yTicks = [0, 25, 50, 75, 100]
+        model.showsTimeAxis = true
+        model.plotBorder = true
+        model.accessibilityLabel = "GPU utilization timeline"
+        if let latest = column.lastValue, latest.isFinite {
+            model.accessibilityValue = t(
+                "Latest recorded GPU utilization %1$@ percent. Hover for interval averages and ranges.",
+                String(format: "%.1f", latest))
         } else {
             model.accessibilityValue = "No data yet."
         }
@@ -1062,6 +1186,7 @@ private final class DashboardTimelineStore: ObservableObject {
             diskWriteBytesPerSec: system.diskWriteBytesPerSec,
             diskReadOperationsPerSec: system.diskReadOperationsPerSec,
             diskWriteOperationsPerSec: system.diskWriteOperationsPerSec,
+            gpuUtilization: system.gpuUtilization, gpuPowerWatts: system.gpuPowerWatts,
             cpuDieC: system.cpuDieC, gpuDieC: system.gpuDieC,
             fanRPM: system.fanRPM, thermalPressure: system.thermalPressure)
     }
@@ -1084,9 +1209,15 @@ private struct DashboardStatisticsNote: View {
     }
 
     var body: some View {
-        TrendStatisticsCaption(model: frozenModel)
-            .onAppear { frozenModel = feed.model }
-            .onChange(of: timeline.rangeVersion) { _, _ in frozenModel = feed.model }
+        let caption = TrendStatisticsCaption(model: frozenModel, showsLegend: false)
+        // Without a limit to state it takes no room, not even the panel's spacing.
+        ZStack {
+            if !caption.isEmpty { caption.padding(.top, 10) }
+        }
+        .padding(.bottom, caption.isEmpty ? -10 : 0)
+        .padding(.top, caption.isEmpty ? 0 : -10)
+        .onAppear { frozenModel = feed.model }
+        .onChange(of: timeline.rangeVersion) { _, _ in frozenModel = feed.model }
     }
 }
 
@@ -1140,6 +1271,54 @@ private struct DashboardHistoryNote: View {
     }
 }
 
+/// What the line and the shading mean, and the interval every chart averages.
+private struct DashboardLegend: View {
+    @ObservedObject var timeline: DashboardTimelineStore
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Rectangle().fill(.secondary).frame(width: 14, height: 2).accessibilityHidden(true)
+            Text(t("Average (%@)", TrendStatistics.duration(timeline.statisticsInterval)))
+            Rectangle().fill(Color.secondary.opacity(0.2)).frame(width: 14, height: 8)
+                .padding(.leading, 8).accessibilityHidden(true)
+            Text("Recorded range")
+        }
+        .font(.caption2).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+    }
+}
+
+/// Two panels side by side, or one above the other when each would be too
+/// narrow to read.
+private struct DashboardPair<Content: View>: View {
+    @ViewBuilder var content: Content
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        let layout =
+            width >= 700
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+            : AnyLayout(VStackLayout(spacing: 16))
+        layout { content }
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.width
+            } action: {
+                width = $0
+            }
+    }
+}
+
+/// The memory figures the pressure chart needs beside it.
+private struct DashboardMemoryCards: View {
+    @ObservedObject var timeline: DashboardTimelineStore
+    let loading: Bool
+
+    var body: some View {
+        MetricCardsRow(
+            cards: Array(timeline.cardTemplates.dropFirst()), xDomain: nil, loading: loading)
+    }
+}
+
 /// The headline cards. Their chrome is rebuilt only on a range load
 /// (`rangeVersion`); the values and sparklines inside are AppKit views on the
 /// store's feeds.
@@ -1148,7 +1327,7 @@ private struct DashboardMetricCards: View {
     let loading: Bool
 
     var body: some View {
-        MetricCardsRow(cards: timeline.cardTemplates, xDomain: nil, loading: loading)
+        MetricCardsRow(cards: timeline.partTemplates, xDomain: nil, loading: loading)
     }
 }
 
@@ -1157,41 +1336,80 @@ private struct DashboardMetricCards: View {
 /// A titled, bordered content card, the dashboard's one structural unit, so
 /// every section reads with the same weight, spacing, and chrome. Matches the
 /// metric cards' fill and hairline border so the whole page is of a piece.
-private struct DashboardPanel<Content: View>: View {
+private struct DashboardPanel<Accessory: View, Content: View>: View {
     let kind: DashboardDetailKind
+    let title: String
+    let info: LocalizedStringKey
     let detailEnabled: Bool
+    let explore: (() -> Void)?
     let detail: () -> Void
+    let accessory: Accessory
     let content: Content
+    @State private var showsInfo = false
 
     init(
-        _ kind: DashboardDetailKind, detailEnabled: Bool = true,
-        detail: @escaping () -> Void, @ViewBuilder content: () -> Content
+        _ kind: DashboardDetailKind, title: String? = nil, info: LocalizedStringKey,
+        detailEnabled: Bool = true, explore: (() -> Void)? = nil, detail: @escaping () -> Void,
+        @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content
     ) {
         self.kind = kind
+        self.title = title.map { t($0) } ?? kind.title
+        self.info = info
         self.detailEnabled = detailEnabled
+        self.explore = explore
         self.detail = detail
+        self.accessory = accessory()
         self.content = content()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
                 Button(action: detail) {
                     HStack(spacing: 7) {
                         Image(systemName: kind.systemImage)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
-                        Text(kind.title)
-                            .font(.headline)
+                        Text(title)
+                            .font(.headline).lineLimit(1)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(!detailEnabled)
-                .help(t("Show %@ details", kind.title))
-                .accessibilityLabel(t("Show %@ details", kind.title))
+                .help(t("Show %@ details", title))
+                .accessibilityLabel(t("Show %@ details", title))
                 .accessibilityIdentifier("dashboard.detail.\(kind.rawValue).title")
+                Button {
+                    showsInfo = true
+                } label: {
+                    Image(systemName: "info.circle").font(.caption)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("More info")
+                .accessibilityLabel("More info")
+                .popover(isPresented: $showsInfo) {
+                    Text(info)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(16)
+                        .frame(width: 320)
+                }
                 Spacer(minLength: 8)
+                accessory
+                if let explore {
+                    Button(action: explore) {
+                        Image(systemName: "chart.xyaxis.line")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Show in Explorer")
+                    .accessibilityLabel(t("Show %@ in Explorer", title))
+                }
                 Button(action: detail) {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.caption.weight(.semibold))
@@ -1201,14 +1419,14 @@ private struct DashboardPanel<Content: View>: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!detailEnabled)
-                .help(t("Show %@ details", kind.title))
-                .accessibilityLabel(t("Show %@ details", kind.title))
+                .help(t("Show %@ details", title))
+                .accessibilityLabel(t("Show %@ details", title))
                 .accessibilityHint("Opens a snapshot with a larger view, data, and explanations.")
                 .accessibilityIdentifier("dashboard.detail.\(kind.rawValue)")
             }
             content
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)

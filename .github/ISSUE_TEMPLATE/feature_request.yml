@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an idea or improvement for MacPerfMonitor
+description: Suggest an idea or improvement for Mac Performance Monitor
 labels: ["enhancement"]
 body:
   - type: textarea
@@ -7,15 +7,15 @@ body:
     attributes:
       label: What problem would this solve
       description: >
-        Describe the need or the gap. What are you trying to understand about
-        your Mac's memory that MacPerfMonitor does not show today?
+        Describe the need or the gap. What are you trying to find out or do
+        that Mac Performance Monitor does not help with today?
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
       label: Proposed solution
-      description: What would you like MacPerfMonitor to do?
+      description: What would you like Mac Performance Monitor to do?
     validations:
       required: true
   - type: textarea
@@ -25,10 +25,32 @@ body:
       description: Any other approaches you thought about.
     validations:
       required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Part of the app
+      description: Pick the closest. Leave it empty if none fits.
+      multiple: true
+      options:
+        - Dashboard
+        - Explorer and history
+        - Other Macs on the network
+        - Processes
+        - CPU
+        - GPU and Neural Engine
+        - Memory
+        - Network
+        - Disk
+        - Energy, battery and temperature
+        - Hardware
+        - Menu bar
+        - Alerts and Insights
+        - Command line and AI access
+    validations:
+      required: false
   - type: checkboxes
     id: principles
     attributes:
       label: Fit with the project
       options:
-        - label: This keeps MacPerfMonitor local and free of telemetry.
-        - label: This fits the pressure-first mental model.
+        - label: This keeps Mac Performance Monitor free of telemetry, with readings kept on the user's own Macs.
